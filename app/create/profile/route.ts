@@ -1,24 +1,26 @@
 import { PrismaClient } from "@prisma/client";
+import { headerJson } from "@/lib/constants/constants";
+import { ProfileSchema, ProfileType } from "@/lib/schemas/schema";
 
 const prisma = new PrismaClient();
-
-type ProfileType = {
-  name: string;
-};
-
-const headerJson = {
-  "Content-Type": "application/json",
-};
-
 export async function POST(req: Request) {
   try {
-    const { name }: ProfileType = await req.json();
-    if (!name) {
-      return new Response(JSON.stringify("Invalid Profile name"), {
-        status: 400,
-        headers: headerJson,
-      });
+    const body = await req.json();
+    const parsedBody = ProfileSchema.safeParse(body);
+    if (!parsedBody.success) {
+      return new Response(
+        JSON.stringify({
+          error: "Invalid data",
+          issues: parsedBody.error.errors,
+        }),
+        {
+          status: 400,
+          headers: headerJson,
+        },
+      );
     }
+
+    const { name }: ProfileType = parsedBody.data;
 
     const newProfile = await prisma.profile.create({
       data: {

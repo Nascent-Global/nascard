@@ -1,29 +1,26 @@
 import { PrismaClient } from "@prisma/client";
+import { headerJson } from "@/lib/constants/constants";
+import { CardType, CardSchema } from "@/lib/schemas/schema";
 
 const prisma = new PrismaClient();
-
-type CardType = {
-  deckId: string;
-  isStarred?: boolean;
-  tag?: string;
-  question: string;
-  answer: string;
-};
-
-const headerJson = {
-  "Content-Type": "application/json",
-};
-
 export async function POST(req: Request) {
   try {
-    const { deckId, isStarred, tag, question, answer }: CardType =
-      await req.json();
-    if (!deckId || !question || !answer) {
-      return new Response(JSON.stringify({ error: "Incomplete data" }), {
-        status: 400,
-        headers: headerJson,
-      });
+    const body = req.json();
+    const parsedBody = CardSchema.safeParse(body);
+    if (!parsedBody.success) {
+      return new Response(
+        JSON.stringify({
+          error: "Incomplete data",
+          issues: parsedBody.error.errors,
+        }),
+        {
+          status: 400,
+          headers: headerJson,
+        },
+      );
     }
+
+    const { deckId, isStarred, tag, question, answer } = parsedBody.data;
 
     const newCard = await prisma.card.create({
       data: {

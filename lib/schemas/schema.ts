@@ -1,0 +1,22 @@
+import { z } from "zod";
+
+export const ProfileSchema = z.object({
+  name: z.string().min(1),
+});
+
+export const DeckSchema = z.object({
+  title: z.string().min(1).max(20),
+  profileId: z.number().nonnegative(),
+});
+
+export const CardSchema = z.object({
+  deckId: z.string().uuid(),
+  isStarred: z.boolean().optional(),
+  tag: z.string().min(1).optional(),
+  question: z.string().min(1),
+  answer: z.string().min(1),
+});
+
+export type ProfileType = z.infer<typeof ProfileSchema>;
+export type DeckType = z.infer<typeof DeckSchema>;
+export type CardType = z.infer<typeof CardSchema>;

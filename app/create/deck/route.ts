@@ -1,22 +1,28 @@
 import { PrismaClient } from "@prisma/client";
+import { headerJson } from "@/lib/constants/constants";
+import { DeckType, DeckSchema } from "@/lib/schemas/schema";
+import Head from "next/head";
 
 const prisma = new PrismaClient();
 
-type DeckType = {
-  title: string;
-  profileId: number;
-};
-
 export async function POST(req: Request) {
   try {
-    const { title, profileId }: DeckType = await req.json();
-
-    if (!title || !profileId) {
-      return new Response(JSON.stringify({ error: "Title required" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+    const body = await req.json();
+    const parsedBody = DeckSchema.safeParse(body);
+    if (!parsedBody.success) {
+      return new Response(
+        JSON.stringify({
+          error: "Title required",
+          issues: parsedBody.error.errors,
+        }),
+        {
+          status: 400,
+          headers: headerJson,
+        },
+      );
     }
+
+    const { title, profileId } = parsedBody.data;
 
     const newDeck = await prisma.deck.create({
       data: {
@@ -27,13 +33,13 @@ export async function POST(req: Request) {
 
     return new Response(JSON.stringify({ newDeck }), {
       status: 201,
-      headers: { "Content-Type": "application/json" },
+      headers: headerJson,
     });
   } catch (error) {
     console.error("Error creating deck: ", error);
     return new Response(JSON.stringify({ error: "Internal Server Error" }), {
       status: 500,
-      headers: { "Content-Type": "application/json" },
+      headers: headerJson,
     });
   }
 }
