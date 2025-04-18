@@ -13,27 +13,35 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Profile{
-  id Int @id @default(autoincrement())
-  name String
+model Profile {
+  id        Int      @id @default(autoincrement())
+  name      String
+  decks     Deck[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 
-model Deck{
-  id String @id @default(uuid())
-  title String @unique
-  new Int
-  learn Int
-  due Int
-  cards Card[]
+model Deck {
+  id        String   @id @default(uuid())
+  title     String   @unique
+  new       Int?
+  learn     Int?
+  due       Int?
+  cards     Card[]
+  profileId Int
+  profile   Profile  @relation(fields: [profileId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
-model Card{
-  id String @id @default(uuid())
-  deckId String
-  deck Deck @relation(fields: [deckId], references: [id])
+model Card {
+  id        String   @id @default(uuid())
+  deckId    String
+  deck      Deck     @relation(fields: [deckId], references: [id])
   isStarred Boolean?
-  tag String?
-  body String
+  tag       String?
+  question  String
+  answer    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
