@@ -1,4 +1,20 @@
 import Deck from "./Deck";
+
+const decks = [
+  {
+    deckName: "react",
+    newCard: 4,
+    learn: 0,
+    due: 2,
+  },
+  {
+    deckName: "Go",
+    newCard: 10,
+    learn: 3,
+    due: 7,
+  },
+];
+
 export default function DeckList() {
   return (
     <div className="flex justify-center text-sm m-5">
@@ -12,8 +28,15 @@ export default function DeckList() {
           </div>
         </div>
         <hr className="border-gray-600" />
-        <Deck deckName="React" newCard={4} learn={0} due={2} />
-        <Deck deckName="Go" newCard={10} learn={3} due={7} />
+        {decks.map((deck) => (
+          <Deck
+            key={deck.deckName}
+            deckName={deck.deckName}
+            newCard={deck.newCard}
+            learn={deck.learn}
+            due={deck.due}
+          />
+        ))}
       </div>
     </div>
   );
