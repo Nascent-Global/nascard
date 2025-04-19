@@ -50,7 +50,6 @@ export default function MenuBar() {
             Reset Zoom
             <MenubarShortcut>C-0</MenubarShortcut>
           </MenubarItem>
-          <MenubarSeparator />
         </MenubarContent>
       </MenubarMenu>
 
