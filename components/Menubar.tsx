@@ -1,0 +1,83 @@
+import {
+  Menubar,
+  MenubarContent,
+  MenubarItem,
+  MenubarMenu,
+  MenubarSeparator,
+  MenubarShortcut,
+  MenubarTrigger,
+} from "@/components/ui/menubar";
+
+export default function MenuBar() {
+  return (
+    <Menubar>
+      <MenubarMenu>
+        <MenubarTrigger>File</MenubarTrigger>
+        <MenubarContent>
+          <MenubarItem>
+            Switch Profile <MenubarShortcut>C-S-p</MenubarShortcut>
+          </MenubarItem>
+          <MenubarSeparator />
+          <MenubarItem>Import</MenubarItem>
+          <MenubarItem>Export</MenubarItem>
+          <MenubarSeparator />
+          <MenubarItem>Create Backup</MenubarItem>
+          <MenubarItem>Restore Backup</MenubarItem>
+          <MenubarSeparator />
+          <MenubarItem>
+            Exit
+            <MenubarShortcut>C-w</MenubarShortcut>
+          </MenubarItem>
+        </MenubarContent>
+      </MenubarMenu>
+
+      <MenubarMenu>
+        <MenubarTrigger>View</MenubarTrigger>
+        <MenubarContent>
+          <MenubarItem>
+            Toggle Full Screen <MenubarShortcut>C-S-f</MenubarShortcut>
+          </MenubarItem>
+          <MenubarSeparator />
+          <MenubarItem>
+            Zoom In
+            <MenubarShortcut>C-+</MenubarShortcut>
+          </MenubarItem>
+          <MenubarItem>
+            Zoom Out
+            <MenubarShortcut>C--</MenubarShortcut>
+          </MenubarItem>
+          <MenubarItem>
+            Reset Zoom
+            <MenubarShortcut>C-0</MenubarShortcut>
+          </MenubarItem>
+          <MenubarSeparator />
+        </MenubarContent>
+      </MenubarMenu>
+
+      <MenubarMenu>
+        <MenubarTrigger>Tools</MenubarTrigger>
+        <MenubarContent>
+          <MenubarItem>
+            Study Deck
+            <MenubarShortcut>C-/</MenubarShortcut>
+          </MenubarItem>
+          <MenubarItem>
+            Preferences
+            <MenubarShortcut>C-,</MenubarShortcut>
+          </MenubarItem>
+        </MenubarContent>
+      </MenubarMenu>
+
+      <MenubarMenu>
+        <MenubarTrigger>Help</MenubarTrigger>
+        <MenubarContent>
+          <MenubarItem>Support </MenubarItem>
+          <MenubarItem>
+            About
+            <MenubarShortcut>C-M-a</MenubarShortcut>
+          </MenubarItem>
+        </MenubarContent>
+      </MenubarMenu>
+    </Menubar>
+  );
+}
