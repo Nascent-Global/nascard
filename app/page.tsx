@@ -1,3 +1,10 @@
+import DeckList from "@/components/DeckList";
+import Options from "@/components/Options";
 export default function Home() {
-  return <h1>Home</h1>;
+  return (
+    <div className="flex-1 overflow-auto">
+      <Options />
+      <DeckList />
+    </div>
+  );
 }
