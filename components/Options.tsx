@@ -1,3 +1,4 @@
+import NewCard from "@/components/NewCard";
 import { Separator } from "@/components/ui/separator";
 export default function Options() {
   return (
@@ -7,9 +8,7 @@ export default function Options() {
           Decks
         </button>
         <Separator orientation="vertical" />
-        <button className="cursor-pointer hover:opacity-90 hover:bg-gray-900">
-          Add
-        </button>
+        <NewCard classStyle="cursor-pointer hover:opacity-90 hover:bg-gray-900" />
         <Separator orientation="vertical" />
         <button className="cursor-pointer hover:opacity-90 hover:bg-gray-900">
           Due
