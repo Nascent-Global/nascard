@@ -16,6 +16,7 @@ import TextEditor from "@/components/CKEditor";
 export default function NewCard({ classStyle }: { classStyle: string }) {
   const [front, setFront] = useState("");
   const [back, setBack] = useState("");
+  const [tags, setTags] = useState("");
   const frontInputRef = useRef<HTMLInputElement>(null);
 
   const handleAdd = () => {
@@ -33,7 +34,7 @@ export default function NewCard({ classStyle }: { classStyle: string }) {
       <DialogTrigger asChild>
         <button className={classStyle}>Add</button>
       </DialogTrigger>
-      <DialogContent className="w-[80vw] h-[80vh] p-4">
+      <DialogContent className="w-[70vw] !max-w-[70vw] h-[80vh] p-4">
         <DialogHeader>
           <DialogTitle>Add Card</DialogTitle>
         </DialogHeader>
@@ -57,6 +58,17 @@ export default function NewCard({ classStyle }: { classStyle: string }) {
             <div className="flex-1 min-h-0 overflow-hidden">
               <TextEditor value={back} onChange={setBack} />
             </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="tags" className="text-sm font-bold">
+              Tags
+            </Label>
+            <Input
+              id="tags"
+              value={tags}
+              className="w-full"
+              onChange={(e) => setTags(e.target.value)}
+            />
           </div>
         </div>
         <DialogFooter>
