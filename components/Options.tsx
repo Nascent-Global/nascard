@@ -11,7 +11,7 @@ export default function Options() {
         <NewCard classStyle="cursor-pointer hover:opacity-90 hover:bg-gray-900" />
         <Separator orientation="vertical" />
         <button className="cursor-pointer hover:opacity-90 hover:bg-gray-900">
-          Due
+          Stats
         </button>
       </div>
     </div>
