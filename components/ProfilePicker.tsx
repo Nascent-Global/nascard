@@ -6,23 +6,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "./ui/button";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import AddProfileDialog from "./AddProfileDialog";
-import { useNewProfileStore } from "@/store/newProfileStore";
-
-const profiles = [
-  {
-    name: "default",
-  },
-  {
-    name: "4th sem",
-  },
-];
+import { useProfilesStore } from "@/store/profilesStore";
+import AddProfileDialogButton from "./AddProfileDialogButtons";
+import RenameProfileDialog from "./RenameProfileDialog";
 
 export default function ProfilePicker() {
   const { isOpen, closeDialog } = useProfileDialogStore();
-  const openDialog = useNewProfileStore((state) => state.openDialog);
+  const setSelectedProfile = useProfilesStore(
+    (state) => state.setSelectedProfile
+  );
+  const profiles = useProfilesStore((state) => state.profiles);
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
       <DialogContent className="sm:max-w-[425px]">
@@ -35,33 +30,18 @@ export default function ProfilePicker() {
               <div
                 key={index}
                 className="px-1 bg-gray-700 text-white rounded-md hover:bg-gray-600 cursor-pointer transition"
+                onClick={() => {
+                  setSelectedProfile(profile);
+                  console.log(profile);
+                }}
               >
                 {profile.name}
               </div>
             ))}
           </div>
+          <AddProfileDialogButton />
+          <RenameProfileDialog />
           <AddProfileDialog />
-          <div className="flex flex-col col-span-2 gap-2">
-            <Button className="pointer-cursor" variant="outline">
-              Open
-            </Button>
-            <Button
-              className="pointer-cursor"
-              variant="outline"
-              onClick={openDialog}
-            >
-              Add
-            </Button>
-            <Button className="pointer-cursor" variant="outline">
-              Rename
-            </Button>
-            <Button className="pointer-cursor" variant="outline">
-              Delete
-            </Button>
-            <Button className="pointer-cursor" variant="outline">
-              Quit
-            </Button>
-          </div>
         </div>
       </DialogContent>
     </Dialog>

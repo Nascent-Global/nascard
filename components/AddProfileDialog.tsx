@@ -11,11 +11,18 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 
 import { useNewProfileStore } from "@/store/newProfileStore";
+import { useRef } from "react";
+import { useProfilesStore } from "@/store/profilesStore";
 
 export default function AddProfileDialog() {
+  const profileNameRef = useRef<HTMLInputElement>(null);
   const { isOpen, closeDialog } = useNewProfileStore();
+  const addProfile = useProfilesStore((state) => state.addProfile);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    const profileName = profileNameRef.current?.value.trim();
+    if (!profileName) return;
+    addProfile(profileName);
     closeDialog();
   };
 
@@ -26,17 +33,22 @@ export default function AddProfileDialog() {
         <DialogTitle>Type the name of the profile</DialogTitle>
       </DialogHeader>
       <DialogContent className="sm:max-w-[320px]">
-        <Label htmlFor="profileName">Name:</Label>
-        <Input name="profileName" />
-        <DialogFooter>
-          <Button
-            type="submit"
-            className="cursor-pointer"
-            onClick={handleSubmit}
-          >
-            Add
-          </Button>
-        </DialogFooter>
+        <form
+          action=""
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSubmit();
+          }}
+          className="flex flex-col gap-3"
+        >
+          <Label htmlFor="profileName">Name:</Label>
+          <Input name="profileName" ref={profileNameRef} autoComplete="off" />
+          <DialogFooter>
+            <Button type="submit" className="cursor-pointer">
+              Add
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
