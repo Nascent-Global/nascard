@@ -12,15 +12,23 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useRef } from "react";
+import { useDeckListStore } from "@/store/decksStore";
 
 export default function DeckDialog() {
   const nameRef = useRef<HTMLInputElement>(null);
+  const addDeck = useDeckListStore((state) => state.addDeck);
   const { isOpen, closeDialog } = useDeckStore();
 
   function handleSubmit() {
     const deckName = nameRef.current?.value.trim();
     if (!deckName) return;
-    console.log({ deckName });
+    const deckObj = {
+      title: deckName,
+      new: 0,
+      learn: 0,
+      due: 0,
+    };
+    addDeck(deckObj);
     closeDialog();
   }
 

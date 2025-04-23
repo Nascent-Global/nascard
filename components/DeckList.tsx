@@ -1,21 +1,9 @@
+"use client";
 import Deck from "./Deck";
-
-const decks = [
-  {
-    deckName: "react",
-    newCard: 4,
-    learn: 0,
-    due: 2,
-  },
-  {
-    deckName: "Go",
-    newCard: 10,
-    learn: 3,
-    due: 7,
-  },
-];
+import { useDeckListStore } from "@/store/decksStore";
 
 export default function DeckList() {
+  const decks = useDeckListStore((state) => state.decks);
   return (
     <div className="flex justify-center text-sm m-5">
       <div className="flex flex-col bg-gray-800 h-1/4 max-w-[55%] min-w-[50%] border border-gray-400 rounded-xs p-1">
@@ -30,8 +18,8 @@ export default function DeckList() {
         <hr className="border-gray-600" />
         {decks.map((deck) => (
           <Deck
-            key={deck.deckName}
-            deckName={deck.deckName}
+            key={deck.title}
+            title={deck.title}
             newCard={deck.newCard}
             learn={deck.learn}
             due={deck.due}

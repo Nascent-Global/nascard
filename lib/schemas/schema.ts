@@ -6,6 +6,9 @@ export const ProfileSchema = z.object({
 
 export const DeckSchema = z.object({
   title: z.string().min(1).max(20),
+  new: z.number().optional(),
+  learn: z.number().optional(),
+  due: z.number().optional(),
   profileId: z.number().nonnegative(),
 });
 
