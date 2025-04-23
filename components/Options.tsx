@@ -1,5 +1,6 @@
 import NewCard from "@/components/NewCard";
 import { Separator } from "@/components/ui/separator";
+import ProfilePicker from "./ProfilePicker";
 export default function Options() {
   return (
     <div className="flex justify-center">

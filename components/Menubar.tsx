@@ -1,3 +1,4 @@
+"use client";
 import {
   Menubar,
   MenubarContent,
@@ -7,14 +8,16 @@ import {
   MenubarShortcut,
   MenubarTrigger,
 } from "@/components/ui/menubar";
+import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 
 export default function MenuBar() {
+  const openDialog = useProfileDialogStore((state) => state.openDialog);
   return (
     <Menubar>
       <MenubarMenu>
         <MenubarTrigger>File</MenubarTrigger>
         <MenubarContent>
-          <MenubarItem>
+          <MenubarItem onClick={openDialog}>
             Switch Profile <MenubarShortcut>C-S-p</MenubarShortcut>
           </MenubarItem>
           <MenubarSeparator />
