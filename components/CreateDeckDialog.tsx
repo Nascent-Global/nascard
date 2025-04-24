@@ -11,9 +11,9 @@ import { useDeckStore } from "@/store/createDeckStore";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDeckListStore } from "@/store/decksStore";
-import { deckPost } from "./logic/deckLogic";
+import { useCreateDeck } from "./logic/deckLogic";
 import { useProfilesStore } from "@/store/profilesStore";
 
 export default function DeckDialog() {
@@ -21,21 +21,35 @@ export default function DeckDialog() {
 
   const addDeck = useDeckListStore((state) => state.addDeck);
   const activeProfile = useProfilesStore((state) => state.activeProfile);
-
   const { isOpen, closeDialog } = useDeckStore();
+  const [profileId, setProfileId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const preferences = localStorage.getItem("preferences");
+    if (preferences) {
+      const parsedPreferences: { colorScheme: string; profile: string } =
+        JSON.parse(preferences);
+      setProfileId(parsedPreferences.profile);
+    }
+  }, []);
+
+  const { mutate: createDeck, isPending } = useCreateDeck();
 
   function handleSubmit() {
     const deckName = nameRef.current?.value.trim();
-    if (!deckName) return;
-    const deckObj = {
-      title: deckName,
-      new: 0,
-      learn: 0,
-      due: 0,
-    };
-    deckPost({ title: deckName, profileId: activeProfile.name });
-    addDeck(deckObj);
-    closeDialog();
+    if (!deckName || !profileId) return;
+    createDeck(
+      { title: deckName, profileId: profileId },
+      {
+        onSuccess: (newDeck) => {
+          console.log("Deck created");
+          addDeck(newDeck);
+        },
+        onError: (error) => {
+          console.error("Error: ", error);
+        },
+      }
+    );
   }
 
   return (
@@ -55,8 +69,13 @@ export default function DeckDialog() {
           <Label htmlFor="deckName">New deck name: </Label>
           <Input name="deckName" ref={nameRef} />
           <DialogFooter>
-            <Button type="submit" variant="outline" className="cursor-pointer">
-              Create
+            <Button
+              type="submit"
+              variant="outline"
+              className="cursor-pointer"
+              disabled={isPending}
+            >
+              {isPending ? "Creating..." : "Create"}
             </Button>
           </DialogFooter>
         </form>

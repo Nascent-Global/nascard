@@ -33,7 +33,7 @@ export default function DeckList() {
         <hr className="border-gray-600" />
         {decks.map((deck) => (
           <Deck
-            key={deck.title}
+            // key={deck.title}
             title={deck.title}
             newCard={deck.newCard}
             learn={deck.learn}

@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { headerJson } from "@/lib/constants/constants";
 import { DeckType, DeckSchema } from "@/lib/schemas/schema";
+import { NextResponse } from "next/server";
 
 const prisma = new PrismaClient();
 
@@ -22,6 +23,21 @@ export async function POST(req: Request) {
     }
 
     const { title, profileId } = parsedBody.data;
+    console.log("Route: ", { title, profileId });
+
+    const profileExists = await prisma.profile.findUnique({
+      where: { id: profileId },
+    });
+
+    if (!profileExists) {
+      return (
+        NextResponse.json({ error: "Invalid profileId" }),
+        {
+          status: 400,
+          headers: headerJson,
+        }
+      );
+    }
 
     const newDeck = await prisma.deck.create({
       data: {
@@ -34,11 +50,17 @@ export async function POST(req: Request) {
       status: 201,
       headers: headerJson,
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error creating deck: ", error);
-    return new Response(JSON.stringify({ error: "Internal Server Error" }), {
-      status: 500,
-      headers: headerJson,
-    });
+    return new Response(
+      JSON.stringify({
+        error: "Internal Server Error",
+        message: error.message,
+      }),
+      {
+        status: 500,
+        headers: headerJson,
+      }
+    );
   }
 }
