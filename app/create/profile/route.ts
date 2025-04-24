@@ -16,7 +16,7 @@ export async function POST(req: Request) {
         {
           status: 400,
           headers: headerJson,
-        },
+        }
       );
     }
 

@@ -2,7 +2,6 @@
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -32,7 +31,6 @@ export default function ProfilePicker() {
                 className="px-1 bg-gray-700 text-white rounded-md hover:bg-gray-600 cursor-pointer transition"
                 onClick={() => {
                   setSelectedProfile(profile);
-                  console.log(profile);
                 }}
               >
                 {profile.name}

@@ -14,7 +14,7 @@ datasource db {
 }
 
 model Profile {
-  id        Int      @id @default(autoincrement())
+  id        String      @id @default(uuid())
   name      String
   decks     Deck[]
   createdAt DateTime @default(now())
@@ -28,7 +28,7 @@ model Deck {
   learn     Int?
   due       Int?
   cards     Card[]
-  profileId Int
+  profileId String
   profile   Profile  @relation(fields: [profileId], references: [id])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

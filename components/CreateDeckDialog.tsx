@@ -13,10 +13,15 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useRef } from "react";
 import { useDeckListStore } from "@/store/decksStore";
+import { deckPost } from "./logic/deckLogic";
+import { useProfilesStore } from "@/store/profilesStore";
 
 export default function DeckDialog() {
   const nameRef = useRef<HTMLInputElement>(null);
+
   const addDeck = useDeckListStore((state) => state.addDeck);
+  const activeProfile = useProfilesStore((state) => state.activeProfile);
+
   const { isOpen, closeDialog } = useDeckStore();
 
   function handleSubmit() {
@@ -28,6 +33,7 @@ export default function DeckDialog() {
       learn: 0,
       due: 0,
     };
+    deckPost({ title: deckName, profileId: activeProfile.name });
     addDeck(deckObj);
     closeDialog();
   }

@@ -1,8 +1,23 @@
 "use client";
+import { useEffect } from "react";
 import Deck from "./Deck";
 import { useDeckListStore } from "@/store/decksStore";
 
 export default function DeckList() {
+  useEffect(() => {
+    const userPreferences = localStorage.getItem("preferences");
+    if (!userPreferences) {
+      localStorage.setItem(
+        "preferences",
+        JSON.stringify({
+          profile: "default",
+          colorScheme: window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light",
+        })
+      );
+    }
+  }, []);
   const decks = useDeckListStore((state) => state.decks);
   return (
     <div className="flex justify-center text-sm m-5">

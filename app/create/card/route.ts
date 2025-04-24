@@ -5,7 +5,7 @@ import { CardType, CardSchema } from "@/lib/schemas/schema";
 const prisma = new PrismaClient();
 export async function POST(req: Request) {
   try {
-    const body = req.json();
+    const body = await req.json();
     const parsedBody = CardSchema.safeParse(body);
     if (!parsedBody.success) {
       return new Response(
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
         {
           status: 400,
           headers: headerJson,
-        },
+        }
       );
     }
 

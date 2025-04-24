@@ -9,7 +9,7 @@ export const DeckSchema = z.object({
   new: z.number().optional(),
   learn: z.number().optional(),
   due: z.number().optional(),
-  profileId: z.number().nonnegative(),
+  profileId: z.string().min(1),
 });
 
 export const CardSchema = z.object({

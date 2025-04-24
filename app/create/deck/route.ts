@@ -1,7 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { headerJson } from "@/lib/constants/constants";
 import { DeckType, DeckSchema } from "@/lib/schemas/schema";
-import Head from "next/head";
 
 const prisma = new PrismaClient();
 
@@ -18,7 +17,7 @@ export async function POST(req: Request) {
         {
           status: 400,
           headers: headerJson,
-        },
+        }
       );
     }
 
