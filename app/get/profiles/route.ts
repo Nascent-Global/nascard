@@ -7,6 +7,19 @@ const prisma = new PrismaClient();
 
 export async function GET() {
   try {
+    const defaultProfile = await prisma.profile.findFirst({
+      where: {
+        name: "default",
+      },
+    });
+
+    if (!defaultProfile) {
+      await prisma.profile.create({
+        data: {
+          name: "default",
+        },
+      });
+    }
     const profiles = await prisma.profile.findMany({});
     return NextResponse.json(profiles, { status: 200 });
   } catch (error) {

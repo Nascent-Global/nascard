@@ -2,23 +2,62 @@
 import { useEffect } from "react";
 import Deck from "./Deck";
 import { useDeckListStore } from "@/store/decksStore";
+import { useGetProfile } from "./logic/profileLogic";
+import { ProfileType } from "@/lib/schemas/schema";
+import { useProfilesStore } from "@/store/profilesStore";
+import { useGetDecks } from "./logic/deckLogic";
 
 export default function DeckList() {
+  const decks = useDeckListStore((state) => state.decks);
+
+  const setActiveProfile = useProfilesStore((state) => state.setActiveProfile);
+  const activeProfile = useProfilesStore((state) => state.activeProfile);
+
+  const {
+    data: profileData,
+    isLoading: isProfileLoading,
+    isError: isProfileError,
+  } = useGetProfile();
+
+  const {
+    data: deckData,
+    isLoading: isDeckLoading,
+    isError: isDeckError,
+  } = useGetDecks(activeProfile?.name);
+
+  console.log(deckData);
+
   useEffect(() => {
     const userPreferences = localStorage.getItem("preferences");
-    if (!userPreferences) {
+    if (!userPreferences && profileData) {
+      const defaultProfile = profileData?.find(
+        (value) => value.name === "default"
+      );
+      const defaultProfileId = defaultProfile?.id;
+      console.log("Default", defaultProfileId);
+      defaultProfileId && setActiveProfile(defaultProfileId);
       localStorage.setItem(
         "preferences",
         JSON.stringify({
-          profile: "default",
+          profile: defaultProfileId,
           colorScheme: window.matchMedia("(prefers-color-scheme: dark)").matches
             ? "dark"
             : "light",
         })
       );
+    } else {
+      if (userPreferences && JSON.parse(userPreferences)) {
+        const parsedPreferences: { profile: string; colorScheme: string } =
+          JSON.parse(userPreferences);
+        setActiveProfile(parsedPreferences.profile);
+        console.log("Active: ", parsedPreferences.profile);
+      }
     }
-  }, []);
-  const decks = useDeckListStore((state) => state.decks);
+  }, [profileData]);
+
+  if (isProfileLoading || isDeckLoading) return <p>Loading...</p>;
+  if (isProfileError || isDeckError) return <p>Error loading profiles...</p>;
+
   return (
     <div className="flex justify-center text-sm m-5">
       <div className="flex flex-col bg-gray-800 h-1/4 max-w-[55%] min-w-[50%] border border-gray-400 rounded-xs p-1">
@@ -33,11 +72,13 @@ export default function DeckList() {
         <hr className="border-gray-600" />
         {decks.map((deck) => (
           <Deck
-            // key={deck.title}
+            key={deck.id}
+            id={deck.id}
             title={deck.title}
             newCard={deck.newCard}
             learn={deck.learn}
             due={deck.due}
+            profileId={deck.profileId}
           />
         ))}
       </div>

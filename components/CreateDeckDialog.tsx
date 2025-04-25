@@ -37,16 +37,21 @@ export default function DeckDialog() {
 
   function handleSubmit() {
     const deckName = nameRef.current?.value.trim();
-    if (!deckName || !profileId) return;
+    if (!deckName || !profileId) {
+      console.error("Missing required fields:", { deckName, profileId });
+      return;
+    }
+    console.log("Submitting deck creation:", { title: deckName, profileId });
     createDeck(
       { title: deckName, profileId: profileId },
       {
         onSuccess: (newDeck) => {
-          console.log("Deck created");
+          console.log("Deck created successfully:", newDeck);
           addDeck(newDeck);
+          closeDialog();
         },
         onError: (error) => {
-          console.error("Error: ", error);
+          console.error("Error creating deck:", error);
         },
       }
     );

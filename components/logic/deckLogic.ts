@@ -15,3 +15,13 @@ export function useCreateDeck() {
     },
   });
 }
+
+export function useGetDecks(profile: string) {
+  return useQuery<DeckType[]>({
+    queryKey: ["decks", profile],
+    queryFn: async () => {
+      const res = await axios.get("/get/decks/?profileId=" + profile);
+      return res.data;
+    },
+  });
+}

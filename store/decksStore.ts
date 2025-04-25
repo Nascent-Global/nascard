@@ -1,10 +1,12 @@
 import { create } from "zustand";
 
 export type DeckType = {
+  id: string;
   title: string;
   newCard?: number;
   learn?: number;
   due?: number;
+  profileId: string;
 };
 
 interface DeckState {
