@@ -23,5 +23,6 @@ export function useGetDecks(profile: string) {
       const res = await axios.get("/get/decks/?profileId=" + profile);
       return res.data;
     },
+    enabled: !!profile,
   });
 }

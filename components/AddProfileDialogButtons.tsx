@@ -13,11 +13,17 @@ export default function AddProfileDialogButton() {
   const openRDialog = useRenameProfileStore((state) => state.openRDialog);
   const { closeDialog: closeProfilePickerDialog } = useProfileDialogStore();
 
+  const activeProfile = useProfilesStore((state) => state.activeProfile);
+  const setActiveProfile = useProfilesStore((state) => state.setActiveProfile);
   const deleteProfile = useProfilesStore((state) => state.deleteProfile);
 
   const selectedProfile = useProfilesStore(
     (state) => state.selectedProfile
-  ) || { name: "default" };
+  ) || { name: "eedf9416-ce81-4bf9-bcec-2eb4e049588b" };
+
+  const setSelectedProfile = useProfilesStore(
+    (state) => state.setSelectedProfile
+  );
 
   const {
     data: profileData,
@@ -34,7 +40,6 @@ export default function AddProfileDialogButton() {
         className="pointer-cursor"
         variant="outline"
         onClick={() => {
-          console.log(profileData);
           const storedPreference = localStorage.getItem("preferences");
           const preferences = storedPreference
             ? JSON.parse(storedPreference)
@@ -49,6 +54,7 @@ export default function AddProfileDialogButton() {
             "preferences",
             JSON.stringify(updatedPreferences)
           );
+          setActiveProfile(selectedProfile.name);
           closeProfilePickerDialog();
         }}
       >

@@ -23,6 +23,7 @@ export default function DeckDialog() {
   const activeProfile = useProfilesStore((state) => state.activeProfile);
   const { isOpen, closeDialog } = useDeckStore();
   const [profileId, setProfileId] = useState<string | null>(null);
+  const setActiveProfile = useProfilesStore((state) => state.activeProfile);
 
   useEffect(() => {
     const preferences = localStorage.getItem("preferences");
@@ -41,13 +42,14 @@ export default function DeckDialog() {
       console.error("Missing required fields:", { deckName, profileId });
       return;
     }
+
+    addDeck({ title: deckName, profileId });
     console.log("Submitting deck creation:", { title: deckName, profileId });
     createDeck(
       { title: deckName, profileId: profileId },
       {
         onSuccess: (newDeck) => {
           console.log("Deck created successfully:", newDeck);
-          addDeck(newDeck);
           closeDialog();
         },
         onError: (error) => {

@@ -9,15 +9,16 @@ interface ProfileState {
   selectedProfile: ProfileInterface | null;
   setSelectedProfile: (profile: ProfileInterface) => void;
   addProfile: (profile: string) => void;
+  addMultipleProfiles: (allProfiles: ProfileInterface[]) => void;
   renameProfile: (oldProfile: string, newProfile: string) => void;
   deleteProfile: (profile: string) => void;
-  activeProfile: ProfileInterface;
+  activeProfile: string;
   setActiveProfile: (profile: string) => void;
 }
 
 export const useProfilesStore = create<ProfileState>((set) => ({
-  profiles: [{ name: "default" }],
-  activeProfile: { name: "default" },
+  profiles: [],
+  activeProfile: "",
   selectedProfile: null,
 
   setSelectedProfile: (profile) =>
@@ -30,11 +31,16 @@ export const useProfilesStore = create<ProfileState>((set) => ({
       profiles: [...state.profiles, { name: profile }],
     })),
 
+  addMultipleProfiles: (allProfiles) =>
+    set((state) => ({
+      profiles: allProfiles,
+    })),
+
   renameProfile: (oldProfile, newProfile) =>
     set((state) => ({
       profiles: [
         ...state.profiles.filter(
-          (profileObj) => oldProfile !== profileObj.name
+          (profileObj) => oldProfile !== profileObj.name,
         ),
         { name: newProfile },
       ],
@@ -47,6 +53,6 @@ export const useProfilesStore = create<ProfileState>((set) => ({
 
   setActiveProfile: (profile) =>
     set(() => ({
-      activeProfile: { name: profile },
+      activeProfile: profile,
     })),
 }));

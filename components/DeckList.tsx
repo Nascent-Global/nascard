@@ -12,6 +12,7 @@ export default function DeckList() {
 
   const setActiveProfile = useProfilesStore((state) => state.setActiveProfile);
   const activeProfile = useProfilesStore((state) => state.activeProfile);
+  const addMultipleDecks = useDeckListStore((state) => state.addMultipleDecks);
 
   const {
     data: profileData,
@@ -23,18 +24,24 @@ export default function DeckList() {
     data: deckData,
     isLoading: isDeckLoading,
     isError: isDeckError,
-  } = useGetDecks(activeProfile?.name);
-
-  console.log(deckData);
+  } = useGetDecks(activeProfile);
 
   useEffect(() => {
     const userPreferences = localStorage.getItem("preferences");
+    if (deckData) {
+      const normalizedDecks = deckData.map((deck) => ({
+        ...deck,
+        newCard: deck.new ?? 0,
+        learn: deck.learn ?? 0,
+        due: deck.due ?? 0,
+      }));
+      addMultipleDecks(normalizedDecks);
+    }
     if (!userPreferences && profileData) {
       const defaultProfile = profileData?.find(
         (value) => value.name === "default"
       );
       const defaultProfileId = defaultProfile?.id;
-      console.log("Default", defaultProfileId);
       defaultProfileId && setActiveProfile(defaultProfileId);
       localStorage.setItem(
         "preferences",
@@ -50,10 +57,10 @@ export default function DeckList() {
         const parsedPreferences: { profile: string; colorScheme: string } =
           JSON.parse(userPreferences);
         setActiveProfile(parsedPreferences.profile);
-        console.log("Active: ", parsedPreferences.profile);
+        console.log("Active profile: ", activeProfile);
       }
     }
-  }, [profileData]);
+  }, [profileData, deckData]);
 
   if (isProfileLoading || isDeckLoading) return <p>Loading...</p>;
   if (isProfileError || isDeckError) return <p>Error loading profiles...</p>;

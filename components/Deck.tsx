@@ -1,6 +1,12 @@
 import { DeckType } from "@/store/decksStore";
 
-export default function Deck({ title, newCard, learn, due }: DeckType) {
+export default function Deck({
+  title,
+  newCard = 0,
+  learn = 0,
+  due = 0,
+}: DeckType) {
+  console.log("In deck: ", { title, newCard, learn, due });
   return (
     <div className="cursor-pointer flex justify-between items-center px-2 py-1 hover:bg-gray-700 rounded text-white">
       <span className="flex-1">{title}</span>
