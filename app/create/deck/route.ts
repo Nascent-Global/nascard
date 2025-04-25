@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     console.log("Received request body:", body);
-    
+
     const parsedBody = DeckSchema.safeParse(body);
     if (!parsedBody.success) {
       console.error("Validation error:", parsedBody.error);
@@ -67,7 +67,6 @@ export async function POST(req: Request) {
       },
     });
 
-    console.log("Successfully created deck:", newDeck);
     return new Response(JSON.stringify({ newDeck }), {
       status: 201,
       headers: headerJson,
@@ -78,7 +77,7 @@ export async function POST(req: Request) {
       JSON.stringify({
         error: "Internal Server Error",
         message: error.message,
-        stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+        stack: process.env.NODE_ENV === "development" ? error.stack : undefined,
       }),
       {
         status: 500,

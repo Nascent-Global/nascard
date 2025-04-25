@@ -5,8 +5,10 @@ import { NextResponse } from "next/server";
 
 const prisma = new PrismaClient();
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const url = new URL(req.url);
+    const name = url.searchParams.get("name");
     const defaultProfile = await prisma.profile.findFirst({
       where: {
         name: "default",
@@ -20,7 +22,14 @@ export async function GET() {
         },
       });
     }
-    const profiles = await prisma.profile.findMany({});
+    let profiles;
+    name
+      ? (profiles = await prisma.profile.findFirst({
+          where: {
+            name,
+          },
+        }))
+      : (profiles = await prisma.profile.findMany());
     return NextResponse.json(profiles, { status: 200 });
   } catch (error) {
     console.error("Error getting profile: ", error);

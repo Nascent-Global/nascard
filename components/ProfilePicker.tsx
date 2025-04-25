@@ -22,11 +22,6 @@ export default function ProfilePicker() {
   const selectedProfile = useProfilesStore((state) => state.selectedProfile);
 
   const profiles = useProfilesStore((state) => state.profiles);
-  const {
-    data: profileData,
-    isLoading: isProfileLoading,
-    isError: isProfileError,
-  } = useGetProfile();
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
       <DialogContent className="sm:max-w-[425px]">

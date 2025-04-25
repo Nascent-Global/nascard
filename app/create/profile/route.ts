@@ -22,6 +22,12 @@ export async function POST(req: Request) {
 
     const { name }: ProfileType = parsedBody.data;
 
+    const newProfile = await prisma.profile.create({
+      data: {
+        name,
+      },
+    });
+
     return new Response(JSON.stringify({ newProfile }), {
       status: 201,
       headers: headerJson,

@@ -13,16 +13,20 @@ import { Button } from "@/components/ui/button";
 import { useNewProfileStore } from "@/store/newProfileStore";
 import { useRef } from "react";
 import { useProfilesStore } from "@/store/profilesStore";
+import { useCreateProfile } from "./logic/profileLogic";
 
 export default function AddProfileDialog() {
   const profileNameRef = useRef<HTMLInputElement>(null);
   const { isOpen, closeDialog } = useNewProfileStore();
   const addProfile = useProfilesStore((state) => state.addProfile);
 
+  const { mutate: createDeck, isPending } = useCreateProfile();
+
   const handleSubmit = async () => {
     const profileName = profileNameRef.current?.value.trim();
     if (!profileName) return;
     addProfile(profileName);
+    createDeck(profileName);
     closeDialog();
   };
 
@@ -44,8 +48,12 @@ export default function AddProfileDialog() {
           <Label htmlFor="profileName">Name:</Label>
           <Input name="profileName" ref={profileNameRef} autoComplete="off" />
           <DialogFooter>
-            <Button type="submit" className="cursor-pointer">
-              Add
+            <Button
+              type="submit"
+              className="cursor-pointer"
+              disabled={isPending}
+            >
+              {isPending ? "Adding..." : "Add"}
             </Button>
           </DialogFooter>
         </form>

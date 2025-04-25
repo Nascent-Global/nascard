@@ -3,22 +3,38 @@ import { Button } from "./ui/button";
 import { useNewProfileStore } from "@/store/newProfileStore";
 import { useProfilesStore } from "@/store/profilesStore";
 import { useRenameProfileStore } from "@/store/renameProfileStore";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import RenameProfileDialog from "./RenameProfileDialog";
+import { useGetProfile, useGetProfileByName } from "./logic/profileLogic";
+import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 
 export default function AddProfileDialogButton() {
   const openDialog = useNewProfileStore((state) => state.openDialog);
   const openRDialog = useRenameProfileStore((state) => state.openRDialog);
+  const { closeDialog: closeProfilePickerDialog } = useProfileDialogStore();
 
   const deleteProfile = useProfilesStore((state) => state.deleteProfile);
 
-  const selectedProfile = useProfilesStore((state) => state.selectedProfile);
+  const selectedProfile = useProfilesStore(
+    (state) => state.selectedProfile
+  ) || { name: "default" };
+
+  const {
+    data: profileData,
+    isLoading: isProfileLoading,
+    isError: isProfileError,
+  } = useGetProfileByName(selectedProfile?.name);
+
+  if (isProfileLoading) return <p>Loading...</p>;
+  if (isProfileError) return <p>Profile Load Error</p>;
+
   return (
     <div className="flex flex-col col-span-2 gap-2">
       <Button
         className="pointer-cursor"
         variant="outline"
         onClick={() => {
+          console.log(profileData);
           const storedPreference = localStorage.getItem("preferences");
           const preferences = storedPreference
             ? JSON.parse(storedPreference)
@@ -26,13 +42,14 @@ export default function AddProfileDialogButton() {
 
           const updatedPreferences = {
             ...preferences,
-            profile: selectedProfile?.name,
+            profile: profileData?.id,
           };
 
           localStorage.setItem(
             "preferences",
             JSON.stringify(updatedPreferences)
           );
+          closeProfilePickerDialog();
         }}
       >
         Open
