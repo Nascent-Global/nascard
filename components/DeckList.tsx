@@ -29,6 +29,7 @@ export default function DeckList() {
   useEffect(() => {
     const userPreferences = localStorage.getItem("preferences");
     if (deckData) {
+      addMultipleDecks([]);
       const normalizedDecks = deckData.map((deck) => ({
         ...deck,
         newCard: deck.new ?? 0,
@@ -79,7 +80,7 @@ export default function DeckList() {
         <hr className="border-gray-600" />
         {decks.map((deck) => (
           <Deck
-            key={deck.id}
+            key={deck.id || `${deck.profileId}-{deck.title}`}
             id={deck.id}
             title={deck.title}
             newCard={deck.newCard}

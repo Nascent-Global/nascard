@@ -24,10 +24,12 @@ export const useDeckListStore = create<DeckState>((set) => ({
     })),
 
   addMultipleDecks: (newDecks) => {
-    set((state) => {
-      const existingIds = new Set(state.decks.map((d) => d.id));
-      const filteredDecks = newDecks.filter((d) => !existingIds.has(d.id));
-      return { decks: [...filteredDecks] };
-    });
+    set(
+      { decks: newDecks }
+      // => {
+      // const existingIds = new Set(state.decks.map((d) => d.id));
+      // const filteredDecks = newDecks.filter((d) => !existingIds.has(d.id));
+      // return { decks: [...filteredDecks] }; }
+    );
   },
 }));
