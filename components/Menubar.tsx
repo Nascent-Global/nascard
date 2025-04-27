@@ -9,6 +9,8 @@ import {
   MenubarTrigger,
 } from "@/components/ui/menubar";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
+import { exportDB } from "./logic/downloadDB";
+import { importDB } from "./logic/importDB";
 
 export default function MenuBar() {
   const openDialog = useProfileDialogStore((state) => state.openDialog);
@@ -21,8 +23,8 @@ export default function MenuBar() {
             Switch Profile <MenubarShortcut>C-S-p</MenubarShortcut>
           </MenubarItem>
           <MenubarSeparator />
-          <MenubarItem>Import</MenubarItem>
-          <MenubarItem>Export</MenubarItem>
+          <MenubarItem onClick={importDB}>Import</MenubarItem>
+          <MenubarItem onClick={exportDB}>Export</MenubarItem>
           <MenubarSeparator />
           <MenubarItem>Create Backup</MenubarItem>
           <MenubarItem>Restore Backup</MenubarItem>
