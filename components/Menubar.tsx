@@ -11,9 +11,11 @@ import {
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { exportDB } from "./logic/downloadDB";
 import { importDB } from "./logic/importDB";
+import { useGlobalShortcuts } from "./logic/handleKeyboard";
 
 export default function MenuBar() {
   const openDialog = useProfileDialogStore((state) => state.openDialog);
+  useGlobalShortcuts();
   return (
     <Menubar>
       <MenubarMenu>
