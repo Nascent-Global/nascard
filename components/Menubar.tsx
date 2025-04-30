@@ -12,6 +12,7 @@ import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { exportDB } from "./logic/downloadDB";
 import { importDB } from "./logic/importDB";
 import { useGlobalShortcuts } from "./logic/handleKeyboard";
+import { toggleFullScreen } from "./logic/fullScreen";
 
 export default function MenuBar() {
   const openDialog = useProfileDialogStore((state) => state.openDialog);
@@ -41,7 +42,7 @@ export default function MenuBar() {
       <MenubarMenu>
         <MenubarTrigger>View</MenubarTrigger>
         <MenubarContent>
-          <MenubarItem>
+          <MenubarItem onClick={toggleFullScreen}>
             Toggle Full Screen <MenubarShortcut>C-S-f</MenubarShortcut>
           </MenubarItem>
           <MenubarSeparator />

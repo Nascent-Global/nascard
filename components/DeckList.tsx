@@ -40,7 +40,7 @@ export default function DeckList() {
     }
     if (!userPreferences && profileData) {
       const defaultProfile = profileData?.find(
-        (value) => value.name === "default",
+        (value) => value.name === "default"
       );
       const defaultProfileId = defaultProfile?.id;
       defaultProfileId && setActiveProfile(defaultProfileId);
@@ -51,14 +51,13 @@ export default function DeckList() {
           colorScheme: window.matchMedia("(prefers-color-scheme: dark)").matches
             ? "dark"
             : "light",
-        }),
+        })
       );
     } else {
       if (userPreferences && JSON.parse(userPreferences)) {
         const parsedPreferences: { profile: string; colorScheme: string } =
           JSON.parse(userPreferences);
         setActiveProfile(parsedPreferences.profile);
-        console.log("Active profile: ", activeProfile);
       }
     }
   }, [profileData, deckData]);
