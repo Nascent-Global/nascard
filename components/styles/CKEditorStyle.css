@@ -87,6 +87,8 @@
   background-color: var(--color-card) !important;
   color: var(--color-card-foreground) !important;
   border-color: var(--color-border) !important;
+  min-height: 200px !important;
+  height: 100% !important;
 }
 
 .ck.ck-editor__main > .ck-editor__editable:focus {

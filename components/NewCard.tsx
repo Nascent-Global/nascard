@@ -55,7 +55,7 @@ export default function NewCard({ classStyle }: { classStyle: string }) {
             <Label htmlFor="back" className="py-2 text-sm font-bold">
               Back
             </Label>
-            <div className="flex-1 min-h-0 overflow-hidden">
+            <div className="flex-1 min-h-0">
               <TextEditor value={back} onChange={setBack} />
             </div>
           </div>
