@@ -3,7 +3,7 @@ import path from "path";
 import { promises as fs } from "fs";
 import { existsSync } from "fs";
 
-export async function GET(req: Request, res: Response) {
+export async function GET(req: Request) {
   const filePath = path.resolve(process.cwd(), "prisma/db/dev.db");
   if (!existsSync(filePath)) {
     return new Response(JSON.stringify({ error: "Database file not found" }), {
