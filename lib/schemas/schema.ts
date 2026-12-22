@@ -1,26 +1,105 @@
 import { z } from "zod";
 
-export const ProfileSchema = z.object({
-  name: z.string().min(1),
+export const CardStateSchema = z.enum(["new", "learning", "review", "relearning"]);
+export const RatingSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+]);
+
+export const ProfileInputSchema = z.object({
+  name: z.string().trim().min(1, "Profile name is required").max(60),
+  dailyNewLimit: z.number().int().min(0).max(9999).default(20),
+  dailyReviewLimit: z.number().int().min(0).max(9999).default(200),
+  dayRolloverHour: z.number().int().min(0).max(23).default(4),
 });
 
-export const DeckSchema = z.object({
-  id: z.string().min(1).optional(),
-  title: z.string().min(1).max(20),
-  new: z.number().optional(),
-  learn: z.number().optional(),
-  due: z.number().optional(),
+export const DeckInputSchema = z.object({
+  title: z.string().trim().min(1, "Deck title is required").max(100),
+  description: z.string().trim().max(500).default(""),
+  dailyNewLimit: z.number().int().min(0).max(9999).optional(),
+  dailyReviewLimit: z.number().int().min(0).max(9999).optional(),
   profileId: z.string().min(1),
 });
 
-export const CardSchema = z.object({
-  deckId: z.string().uuid(),
-  isStarred: z.boolean().optional(),
-  tag: z.string().min(1).optional(),
-  question: z.string().min(1),
-  answer: z.string().min(1),
+export const CardInputSchema = z.object({
+  deckId: z.string().min(1, "Please select a deck"),
+  profileId: z.string().min(1),
+  question: z.string().trim().min(1, "Front content is required"),
+  answer: z.string().trim().min(1, "Back content is required"),
+  tags: z.array(z.string().trim().min(1)).default([]),
+  isStarred: z.boolean().default(false),
+  suspended: z.boolean().default(false),
 });
 
-export type ProfileType = z.infer<typeof ProfileSchema>;
-export type DeckType = z.infer<typeof DeckSchema>;
-export type CardType = z.infer<typeof CardSchema>;
+export const ProfileRecordSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  dailyNewLimit: z.number().int().min(0),
+  dailyReviewLimit: z.number().int().min(0),
+  dayRolloverHour: z.number().int().min(0).max(23),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export const DeckRecordSchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().default(""),
+  dailyNewLimit: z.number().int().min(0).optional(),
+  dailyReviewLimit: z.number().int().min(0).optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export const CardRecordSchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  deckId: z.string().min(1),
+  question: z.string(),
+  answer: z.string(),
+  tags: z.array(z.string()),
+  isStarred: z.boolean(),
+  suspended: z.boolean(),
+  state: CardStateSchema,
+  due: z.number(),
+  interval: z.number().min(0),
+  easeFactor: z.number().min(1.0),
+  reps: z.number().int().min(0),
+  lapses: z.number().int().min(0),
+  stepIndex: z.number().int().min(0),
+  lastReviewedAt: z.number().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export const ReviewLogRecordSchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  deckId: z.string().min(1),
+  cardId: z.string().min(1),
+  rating: RatingSchema,
+  stateBefore: CardStateSchema,
+  stateAfter: CardStateSchema,
+  intervalBefore: z.number(),
+  intervalAfter: z.number(),
+  easeAfter: z.number(),
+  elapsedMs: z.number().min(0),
+  reviewedAt: z.number(),
+});
+
+export const BackupSchema = z.object({
+  version: z.literal(1),
+  app: z.literal("nascard"),
+  exportedAt: z.string(),
+  profiles: z.array(ProfileRecordSchema),
+  decks: z.array(DeckRecordSchema),
+  cards: z.array(CardRecordSchema),
+  reviews: z.array(ReviewLogRecordSchema),
+});
+
+export type ProfileInput = z.infer<typeof ProfileInputSchema>;
+export type DeckInput = z.infer<typeof DeckInputSchema>;
+export type CardInput = z.infer<typeof CardInputSchema>;

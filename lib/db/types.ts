@@ -1,0 +1,85 @@
+export type CardState = "new" | "learning" | "review" | "relearning";
+
+/** 1 = Again, 2 = Hard, 3 = Good, 4 = Easy */
+export type Rating = 1 | 2 | 3 | 4;
+
+export interface Profile {
+  id: string;
+  name: string;
+  dailyNewLimit: number;
+  dailyReviewLimit: number;
+  dayRolloverHour: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Deck {
+  id: string;
+  profileId: string;
+  title: string;
+  description: string;
+  dailyNewLimit?: number;
+  dailyReviewLimit?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Card {
+  id: string;
+  profileId: string;
+  deckId: string;
+  question: string;
+  answer: string;
+  tags: string[];
+  isStarred: boolean;
+  suspended: boolean;
+  state: CardState;
+  /** Epoch milliseconds when the card is next due (for new cards, creation order) */
+  due: number;
+  /** Interval in days (0 for new/ungraduated cards) */
+  interval: number;
+  /** SM-2 ease factor (default 2.5, minimum 1.3) */
+  easeFactor: number;
+  /** Total review count */
+  reps: number;
+  /** Total times forgotten from review state */
+  lapses: number;
+  /** Current step index within learning/relearning steps */
+  stepIndex: number;
+  lastReviewedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ReviewLog {
+  id: string;
+  profileId: string;
+  deckId: string;
+  cardId: string;
+  rating: Rating;
+  stateBefore: CardState;
+  stateAfter: CardState;
+  intervalBefore: number;
+  intervalAfter: number;
+  easeAfter: number;
+  elapsedMs: number;
+  reviewedAt: number;
+}
+
+export interface DeckCounts {
+  newCount: number;
+  learnCount: number;
+  dueCount: number;
+  totalCount: number;
+  suspendedCount: number;
+}
+
+export interface BackupPayload {
+  version: 1;
+  app: "nascard";
+  exportedAt: string;
+  profiles: Profile[];
+  decks: Deck[];
+  cards: Card[];
+  reviews: ReviewLog[];
+}

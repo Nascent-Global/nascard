@@ -1,4 +1,6 @@
 "use client";
+
+import { useRouter } from "next/navigation";
 import {
   Menubar,
   MenubarContent,
@@ -9,81 +11,100 @@ import {
   MenubarTrigger,
 } from "@/components/ui/menubar";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
-import { exportDB } from "./logic/downloadDB";
-import { importDB } from "./logic/importDB";
-import { useGlobalShortcuts } from "./logic/handleKeyboard";
+import { useAppStore } from "@/store/appStore";
+import {
+  triggerQuickJsonExport,
+  useGlobalShortcuts,
+} from "./logic/handleKeyboard";
 import { toggleFullScreen } from "./logic/fullScreen";
 
 export default function MenuBar() {
-  const openDialog = useProfileDialogStore((state) => state.openDialog);
+  const router = useRouter();
+  const openProfileDialog = useProfileDialogStore((s) => s.openDialog);
+  const openAddCard = useAppStore((s) => s.openAddCard);
+  const openImportExport = useAppStore((s) => s.openImportExport);
+  const setPreferencesOpen = useAppStore((s) => s.setPreferencesOpen);
+  const setAboutOpen = useAppStore((s) => s.setAboutOpen);
+  const cycleTheme = useAppStore((s) => s.cycleTheme);
+  const theme = useAppStore((s) => s.theme);
+  const zoomIn = useAppStore((s) => s.zoomIn);
+  const zoomOut = useAppStore((s) => s.zoomOut);
+  const resetZoom = useAppStore((s) => s.resetZoom);
+
   useGlobalShortcuts();
+
   return (
-    <Menubar>
+    <Menubar className="rounded-none border-x-0 border-t-0 bg-card px-2 shadow-none">
       <MenubarMenu>
-        <MenubarTrigger>File</MenubarTrigger>
+        <MenubarTrigger className="cursor-pointer">File</MenubarTrigger>
         <MenubarContent>
-          <MenubarItem onClick={openDialog}>
-            Switch Profile <MenubarShortcut>C-S-p</MenubarShortcut>
+          <MenubarItem onClick={openProfileDialog}>
+            Switch Profile <MenubarShortcut>Ctrl+Shift+P</MenubarShortcut>
           </MenubarItem>
           <MenubarSeparator />
-          <MenubarItem onClick={importDB}>Import</MenubarItem>
-          <MenubarItem onClick={exportDB}>Export</MenubarItem>
+          <MenubarItem onClick={() => openImportExport("csv-import")}>
+            Import CSV / TSV <MenubarShortcut>Ctrl+I</MenubarShortcut>
+          </MenubarItem>
+          <MenubarItem onClick={() => openImportExport("csv-export")}>
+            Export Deck CSV
+          </MenubarItem>
           <MenubarSeparator />
-          <MenubarItem>Create Backup</MenubarItem>
-          <MenubarItem>Restore Backup</MenubarItem>
-          <MenubarSeparator />
-          <MenubarItem>
-            Exit
-            <MenubarShortcut>C-w</MenubarShortcut>
+          <MenubarItem onClick={() => void triggerQuickJsonExport()}>
+            Create Backup (JSON) <MenubarShortcut>Ctrl+E</MenubarShortcut>
+          </MenubarItem>
+          <MenubarItem onClick={() => openImportExport("backup")}>
+            Restore Backup
           </MenubarItem>
         </MenubarContent>
       </MenubarMenu>
 
       <MenubarMenu>
-        <MenubarTrigger>View</MenubarTrigger>
+        <MenubarTrigger className="cursor-pointer">View</MenubarTrigger>
         <MenubarContent>
           <MenubarItem onClick={toggleFullScreen}>
-            Toggle Full Screen <MenubarShortcut>C-S-f</MenubarShortcut>
+            Toggle Full Screen <MenubarShortcut>Ctrl+Shift+F</MenubarShortcut>
           </MenubarItem>
           <MenubarSeparator />
-          <MenubarItem>
-            Zoom In
-            <MenubarShortcut>C-+</MenubarShortcut>
+          <MenubarItem onClick={zoomIn}>
+            Zoom In <MenubarShortcut>Ctrl++</MenubarShortcut>
           </MenubarItem>
-          <MenubarItem>
-            Zoom Out
-            <MenubarShortcut>C--</MenubarShortcut>
+          <MenubarItem onClick={zoomOut}>
+            Zoom Out <MenubarShortcut>Ctrl+-</MenubarShortcut>
           </MenubarItem>
-          <MenubarItem>
-            Reset Zoom
-            <MenubarShortcut>C-0</MenubarShortcut>
+          <MenubarItem onClick={resetZoom}>
+            Reset Zoom <MenubarShortcut>Ctrl+0</MenubarShortcut>
           </MenubarItem>
           <MenubarSeparator />
-          <MenubarItem>Toggle theme</MenubarItem>
-        </MenubarContent>
-      </MenubarMenu>
-
-      <MenubarMenu>
-        <MenubarTrigger>Tools</MenubarTrigger>
-        <MenubarContent>
-          <MenubarItem>
-            Study Deck
-            <MenubarShortcut>C-/</MenubarShortcut>
-          </MenubarItem>
-          <MenubarItem>
-            Preferences
-            <MenubarShortcut>C-,</MenubarShortcut>
+          <MenubarItem onClick={cycleTheme}>
+            Theme: {theme.charAt(0).toUpperCase() + theme.slice(1)}
           </MenubarItem>
         </MenubarContent>
       </MenubarMenu>
 
       <MenubarMenu>
-        <MenubarTrigger>Help</MenubarTrigger>
+        <MenubarTrigger className="cursor-pointer">Tools</MenubarTrigger>
         <MenubarContent>
-          <MenubarItem>Support </MenubarItem>
-          <MenubarItem>
-            About
-            <MenubarShortcut>C-M-a</MenubarShortcut>
+          <MenubarItem onClick={() => openAddCard()}>
+            Add Card <MenubarShortcut>A</MenubarShortcut>
+          </MenubarItem>
+          <MenubarItem onClick={() => router.push("/browse")}>
+            Card Browser
+          </MenubarItem>
+          <MenubarItem onClick={() => router.push("/stats")}>
+            Statistics
+          </MenubarItem>
+          <MenubarSeparator />
+          <MenubarItem onClick={() => setPreferencesOpen(true)}>
+            Preferences <MenubarShortcut>Ctrl+,</MenubarShortcut>
+          </MenubarItem>
+        </MenubarContent>
+      </MenubarMenu>
+
+      <MenubarMenu>
+        <MenubarTrigger className="cursor-pointer">Help</MenubarTrigger>
+        <MenubarContent>
+          <MenubarItem onClick={() => setAboutOpen(true)}>
+            Keyboard Shortcuts &amp; About
           </MenubarItem>
         </MenubarContent>
       </MenubarMenu>

@@ -1,88 +1,108 @@
 "use client";
+
+import { useEffect, useState } from "react";
 import {
   Dialog,
-  DialogHeader,
-  DialogDescription,
-  DialogTitle,
   DialogContent,
+  DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { useDeckStore } from "@/store/createDeckStore";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
-import { useDeckListStore } from "@/store/decksStore";
-import { useCreateDeck } from "./logic/deckLogic";
-import { useProfilesStore } from "@/store/profilesStore";
+import { createDeck } from "@/lib/db/database";
+import { useAppStore } from "@/store/appStore";
+import { useActiveProfile } from "./logic/useActiveProfile";
 
-export default function DeckDialog() {
-  const nameRef = useRef<HTMLInputElement>(null);
-
-  const addDeck = useDeckListStore((state) => state.addDeck);
-  const activeProfile = useProfilesStore((state) => state.activeProfile);
+export default function CreateDeckDialog() {
   const { isOpen, closeDialog } = useDeckStore();
-  const [profileId, setProfileId] = useState<string | null>(null);
-  const setActiveProfile = useProfilesStore((state) => state.activeProfile);
+  const profile = useActiveProfile();
+  const toast = useAppStore((s) => s.toast);
+
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const preferences = localStorage.getItem("preferences");
-    if (preferences) {
-      const parsedPreferences: { colorScheme: string; profile: string } =
-        JSON.parse(preferences);
-      setProfileId(parsedPreferences.profile);
+    if (isOpen) {
+      setTitle("");
+      setDescription("");
+      setError(null);
     }
-  }, []);
+  }, [isOpen]);
 
-  const { mutate: createDeck, isPending } = useCreateDeck();
-
-  function handleSubmit() {
-    const deckName = nameRef.current?.value.trim();
-    if (!deckName || !profileId) {
-      console.error("Missing required fields:", { deckName, profileId });
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) {
+      setError("No active profile found.");
+      return;
+    }
+    if (!title.trim()) {
+      setError("Please enter a deck name.");
       return;
     }
 
-    addDeck({ title: deckName, profileId });
-    console.log("Submitting deck creation:", { title: deckName, profileId });
-    createDeck(
-      { title: deckName, profileId: profileId },
-      {
-        onSuccess: (newDeck) => {
-          console.log("Deck created successfully:", newDeck);
-          closeDialog();
-        },
-        onError: (error) => {
-          console.error("Error creating deck:", error);
-        },
-      }
-    );
-  }
+    setSaving(true);
+    setError(null);
+    try {
+      await createDeck({
+        profileId: profile.id,
+        title,
+        description,
+      });
+      toast(`Deck "${title.trim()}" created`, "success");
+      closeDialog();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create deck");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogHeader hidden>
-        <DialogTitle>Deck</DialogTitle>
-        <DialogDescription>Enter the name of the deck</DialogDescription>
-      </DialogHeader>
-      <DialogContent>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSubmit();
-          }}
-          className="flex flex-col gap-3"
-        >
-          <Label htmlFor="deckName">New deck name: </Label>
-          <Input name="deckName" ref={nameRef} />
-          <DialogFooter>
-            <Button
-              type="submit"
-              variant="outline"
-              className="cursor-pointer"
-              disabled={isPending}
-            >
-              {isPending ? "Creating..." : "Create"}
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Create Deck</DialogTitle>
+          <DialogDescription>
+            Add a new deck to profile <strong>{profile?.name ?? "Default"}</strong>.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="deck-title">Deck name</Label>
+            <Input
+              id="deck-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. System Design, Japanese N5"
+              autoFocus
+              maxLength={100}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="deck-desc">Description (optional)</Label>
+            <Textarea
+              id="deck-desc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Short note about what this deck covers…"
+              rows={2}
+              maxLength={500}
+            />
+          </div>
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <DialogFooter className="pt-2">
+            <Button type="button" variant="outline" onClick={closeDialog}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>
         </form>
