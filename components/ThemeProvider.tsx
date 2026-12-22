@@ -59,6 +59,17 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
     };
   }, [activeProfileId, setActiveProfileId]);
 
+  // Register offline service worker (PWA) in production
+  useEffect(() => {
+    if (
+      process.env.NODE_ENV === "production" &&
+      typeof window !== "undefined" &&
+      "serviceWorker" in navigator
+    ) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
   if (!hydrated) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">

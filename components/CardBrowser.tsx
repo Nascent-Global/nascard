@@ -30,6 +30,7 @@ import {
   updateCard,
 } from "@/lib/db/database";
 import { formatDueRelative, formatIntervalDays } from "@/lib/srs/sm2";
+import { stripClozeSyntax } from "@/lib/srs/cloze";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { cn } from "@/lib/utils";
@@ -38,7 +39,7 @@ type StateFilter = "all" | "new" | "learning" | "review" | "relearning" | "suspe
 type SortField = "createdAt" | "due" | "interval" | "easeFactor" | "lapses";
 
 function stripMarkdownPreview(text: string): string {
-  return text
+  return stripClozeSyntax(text)
     .replace(/```[\s\S]*?```/g, "[code]")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "[image]")
     .replace(/[#*_`>~]/g, "")

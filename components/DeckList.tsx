@@ -1,11 +1,13 @@
 "use client";
 
+import { useMemo } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { BookOpen, Plus, Sparkles, Upload } from "lucide-react";
 import Deck from "./Deck";
 import { Button } from "./ui/button";
 import { db, deleteDeck, resetDeckProgress, seedSampleDeck } from "@/lib/db/database";
 import { computeDeckCounts, getStudyDayStart } from "@/lib/srs/sm2";
+import { buildDeckTree, flattenDeckTree } from "@/lib/srs/deckTree";
 import { downloadTextFile, serializeCardsToCsv } from "@/lib/io/csv";
 import { useAppStore } from "@/store/appStore";
 import { useDeckStore } from "@/store/createDeckStore";
@@ -15,7 +17,11 @@ export default function DeckList() {
   const profile = useActiveProfile();
   const openAddCard = useAppStore((s) => s.openAddCard);
   const openDeckSettings = useAppStore((s) => s.openDeckSettings);
+  const openShareDeck = useAppStore((s) => s.openShareDeck);
+  const openCramDialog = useAppStore((s) => s.openCramDialog);
   const openImportExport = useAppStore((s) => s.openImportExport);
+  const collapsedDeckPaths = useAppStore((s) => s.collapsedDeckPaths);
+  const toggleDeckCollapsed = useAppStore((s) => s.toggleDeckCollapsed);
   const openCreateDeck = useDeckStore((s) => s.openDialog);
   const toast = useAppStore((s) => s.toast);
 
@@ -29,15 +35,19 @@ export default function DeckList() {
     const dayStart = getStudyDayStart(Date.now(), profile.dayRolloverHour);
     const reviewsToday = reviews.filter((r) => r.reviewedAt >= dayStart);
 
-    const rows = decks.map((deck) => {
+    return decks.map((deck) => {
       const deckCards = cards.filter((c) => c.deckId === deck.id);
       const deckReviewsToday = reviewsToday.filter((r) => r.deckId === deck.id);
       const counts = computeDeckCounts(deckCards, deckReviewsToday, profile, deck);
       return { deck, counts };
     });
-
-    return rows;
   }, [profile]);
+
+  const flatNodes = useMemo(() => {
+    if (!data) return [];
+    const tree = buildDeckTree(data);
+    return flattenDeckTree(tree, new Set(collapsedDeckPaths));
+  }, [data, collapsedDeckPaths]);
 
   const handleLoadSample = async () => {
     if (!profile) return;
@@ -62,7 +72,7 @@ export default function DeckList() {
         <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold">No decks yet</h2>
           <p className="max-w-sm text-sm text-muted-foreground">
-            Create your first deck to start studying with SM-2 spaced repetition, or load a sample deck with Markdown &amp; math cards.
+            Create your first deck (use <code>Parent::Child</code> for subdecks), import CSV/JSON/<code>.apkg</code>, or load a sample deck.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -72,7 +82,7 @@ export default function DeckList() {
           <Button variant="outline" onClick={() => void handleLoadSample()}>
             <Sparkles className="size-4" /> Load Sample Deck
           </Button>
-          <Button variant="outline" onClick={() => openImportExport("csv-import")}>
+          <Button variant="outline" onClick={() => openImportExport("apkg")}>
             <Upload className="size-4" /> Import File
           </Button>
         </div>
@@ -92,50 +102,64 @@ export default function DeckList() {
         </div>
       </div>
       <div>
-        {data.map(({ deck, counts }) => (
-          <Deck
-            key={deck.id}
-            id={deck.id}
-            title={deck.title}
-            description={deck.description}
-            counts={counts}
-            onAddCard={() => openAddCard(deck.id)}
-            onSettings={() => openDeckSettings(deck.id)}
-            onExportCsv={async () => {
-              const deckCards = await db.cards.where("deckId").equals(deck.id).toArray();
-              if (deckCards.length === 0) {
-                toast("Deck has no cards to export", "error");
-                return;
-              }
-              const slug = deck.title
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, "-")
-                .replace(/^-|-$/g, "");
-              downloadTextFile(
-                `${slug || "deck"}-cards.csv`,
-                serializeCardsToCsv(deckCards),
-                "text/csv"
-              );
-              toast(`Exported ${deckCards.length} cards`, "success");
-            }}
-            onReset={async () => {
-              if (!window.confirm(`Reset all review progress in "${deck.title}"?`)) return;
-              await resetDeckProgress(deck.id);
-              toast(`Reset progress for "${deck.title}"`, "info");
-            }}
-            onDelete={async () => {
-              if (
-                !window.confirm(
-                  `Delete deck "${deck.title}" and all ${counts.totalCount} card(s)?`
-                )
-              ) {
-                return;
-              }
-              await deleteDeck(deck.id);
-              toast(`Deleted "${deck.title}"`, "info");
-            }}
-          />
-        ))}
+        {flatNodes.map((node) => {
+          const deck = node.deck;
+          return (
+            <Deck
+              key={node.path}
+              id={deck?.id ?? null}
+              title={deck?.title ?? node.path}
+              label={node.label}
+              description={deck?.description ?? ""}
+              depth={node.depth}
+              hasChildren={node.children.length > 0}
+              isCollapsed={collapsedDeckPaths.includes(node.path)}
+              onToggleCollapse={() => toggleDeckCollapsed(node.path)}
+              counts={node.rolledCounts}
+              onAddCard={() => deck && openAddCard(deck.id)}
+              onSettings={() => deck && openDeckSettings(deck.id)}
+              onShare={() => deck && openShareDeck(deck.id)}
+              onCram={() => deck && openCramDialog(deck.id)}
+              onExportCsv={async () => {
+                if (!deck) return;
+                const deckCards = await db.cards.where("deckId").equals(deck.id).toArray();
+                if (deckCards.length === 0) {
+                  toast("Deck has no cards to export", "error");
+                  return;
+                }
+                const slug = deck.title
+                  .toLowerCase()
+                  .replace(/::/g, "-")
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-|-$/g, "");
+                downloadTextFile(
+                  `${slug || "deck"}-cards.csv`,
+                  serializeCardsToCsv(deckCards),
+                  "text/csv"
+                );
+                toast(`Exported ${deckCards.length} cards`, "success");
+              }}
+              onReset={async () => {
+                if (!deck) return;
+                if (!window.confirm(`Reset all review progress in "${deck.title}"?`)) return;
+                await resetDeckProgress(deck.id);
+                toast(`Reset progress for "${deck.title}"`, "info");
+              }}
+              onDelete={async () => {
+                if (!deck) return;
+                if (
+                  !window.confirm(
+                    `Delete deck "${deck.title}" and all ${node.ownCounts.totalCount} direct card(s)?`
+                  )
+                ) {
+                  return;
+                }
+                await deleteDeck(deck.id);
+                toast(`Deleted "${deck.title}"`, "info");
+              }}
+            />
+          );
+        })}
       </div>
     </div>
   );

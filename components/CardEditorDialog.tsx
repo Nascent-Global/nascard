@@ -22,9 +22,12 @@ import {
 } from "@/components/ui/select";
 import MarkdownEditor from "./MarkdownEditor";
 import { db, createCard, updateCard } from "@/lib/db/database";
+import { extractClozeIndices } from "@/lib/srs/cloze";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { cn } from "@/lib/utils";
+
+type NoteMode = "basic" | "basic-reverse" | "cloze";
 
 export default function CardEditorDialog() {
   const isOpen = useAppStore((s) => s.isCardDialogOpen);
@@ -52,6 +55,7 @@ export default function CardEditorDialog() {
   }, [profile?.id]);
 
   const [deckId, setDeckId] = useState("");
+  const [noteMode, setNoteMode] = useState<NoteMode>("basic");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -71,12 +75,14 @@ export default function CardEditorDialog() {
 
     if (editingCardId && editingCard) {
       setDeckId(editingCard.deckId);
+      setNoteMode(editingCard.cardType === "cloze" ? "cloze" : "basic");
       setQuestion(editingCard.question);
       setAnswer(editingCard.answer);
       setTags(editingCard.tags);
       setIsStarred(editingCard.isStarred);
       setSuspended(editingCard.suspended);
     } else if (!editingCardId) {
+      setNoteMode("basic");
       setQuestion("");
       setAnswer("");
       setTags([]);
@@ -109,6 +115,8 @@ export default function CardEditorDialog() {
       .slice(0, 6);
   }, [allProfileTags, tags, tagInput]);
 
+  const clozeIndices = useMemo(() => extractClozeIndices(question), [question]);
+
   const handleSave = async (closeAfter: boolean) => {
     if (!profile) return;
     if (!deckId) {
@@ -116,10 +124,14 @@ export default function CardEditorDialog() {
       return;
     }
     if (!question.trim()) {
-      setError("Front content cannot be empty.");
+      setError(noteMode === "cloze" ? "Cloze text cannot be empty." : "Front content cannot be empty.");
       return;
     }
-    if (!answer.trim()) {
+    if (noteMode === "cloze" && clozeIndices.length === 0) {
+      setError("Add at least one cloze deletion like {{c1::answer}}.");
+      return;
+    }
+    if (noteMode !== "cloze" && !answer.trim()) {
       setError("Back content cannot be empty.");
       return;
     }
@@ -139,9 +151,76 @@ export default function CardEditorDialog() {
           tags: finalTags,
           isStarred,
           suspended,
+          cardType: noteMode === "cloze" ? "cloze" : "basic",
+          clozeIndex:
+            noteMode === "cloze"
+              ? editingCard?.clozeIndex && clozeIndices.includes(editingCard.clozeIndex)
+                ? editingCard.clozeIndex
+                : clozeIndices[0]
+              : undefined,
         });
         toast("Card updated", "success");
         closeDialog();
+      } else if (noteMode === "cloze") {
+        const groupId = crypto.randomUUID();
+        for (const idx of clozeIndices) {
+          await createCard({
+            profileId: profile.id,
+            deckId,
+            question,
+            answer,
+            tags: finalTags,
+            isStarred,
+            cardType: "cloze",
+            clozeIndex: idx,
+            noteGroupId: groupId,
+          });
+        }
+        toast(
+          `Added ${clozeIndices.length} cloze ${clozeIndices.length === 1 ? "card" : "cards"}`,
+          "success"
+        );
+        if (closeAfter) {
+          closeDialog();
+        } else {
+          setQuestion("");
+          setAnswer("");
+          setTagInput("");
+          setIsStarred(false);
+          requestAnimationFrame(() => frontRef.current?.focus());
+        }
+      } else if (noteMode === "basic-reverse") {
+        const groupId = crypto.randomUUID();
+        await createCard({
+          profileId: profile.id,
+          deckId,
+          question,
+          answer,
+          tags: finalTags,
+          isStarred,
+          cardType: "basic",
+          noteGroupId: groupId,
+        });
+        await createCard({
+          profileId: profile.id,
+          deckId,
+          question: answer,
+          answer: question,
+          tags: finalTags,
+          isStarred,
+          cardType: "basic",
+          noteGroupId: groupId,
+        });
+        toast("Added Front→Back and Reverse cards", "success");
+        if (closeAfter) {
+          closeDialog();
+        } else {
+          setQuestion("");
+          setAnswer("");
+          setTagInput("");
+          setIsStarred(false);
+          requestAnimationFrame(() => frontRef.current?.focus());
+        }
       } else {
         await createCard({
           profileId: profile.id,
@@ -150,6 +229,7 @@ export default function CardEditorDialog() {
           answer,
           tags: finalTags,
           isStarred,
+          cardType: "basic",
         });
         toast("Card added", "success");
         if (closeAfter) {
@@ -207,41 +287,75 @@ export default function CardEditorDialog() {
         </DialogHeader>
 
         <div className="flex flex-1 flex-col gap-3 overflow-y-auto pr-1">
-          {/* Deck selector */}
-          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-            <Label htmlFor="card-deck" className="w-16 shrink-0 text-sm font-semibold">
-              Deck
-            </Label>
-            {decks.length === 0 ? (
-              <p className="text-sm text-destructive">
-                No decks in this profile yet. Create a deck first.
-              </p>
-            ) : (
-              <Select value={deckId} onValueChange={setDeckId}>
-                <SelectTrigger id="card-deck" className="w-full sm:w-72">
-                  <SelectValue placeholder="Select a deck" />
+          {/* Deck & Note Type selectors */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="card-deck" className="text-sm font-semibold">
+                Deck
+              </Label>
+              {decks.length === 0 ? (
+                <p className="text-sm text-destructive">Create a deck first.</p>
+              ) : (
+                <Select value={deckId} onValueChange={setDeckId}>
+                  <SelectTrigger id="card-deck" className="w-56">
+                    <SelectValue placeholder="Select a deck" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {decks.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Label htmlFor="card-type" className="text-sm font-semibold">
+                Type
+              </Label>
+              <Select
+                value={noteMode}
+                onValueChange={(v) => setNoteMode(v as NoteMode)}
+              >
+                <SelectTrigger id="card-type" className="w-48">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {decks.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.title}
-                    </SelectItem>
-                  ))}
+                  <SelectItem value="basic">Basic</SelectItem>
+                  {!isEditMode && (
+                    <SelectItem value="basic-reverse">Basic + Reverse</SelectItem>
+                  )}
+                  <SelectItem value="cloze">Cloze Deletion</SelectItem>
                 </SelectContent>
               </Select>
-            )}
+            </div>
           </div>
 
-          {/* Front */}
+          {/* Front / Cloze Text */}
           <div className="flex flex-col gap-1">
-            <Label htmlFor="card-front" className="text-sm font-semibold">
-              Front
-            </Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="card-front" className="text-sm font-semibold">
+                {noteMode === "cloze" ? "Text (use {{c1::answer}} or {{c1::answer::hint}})" : "Front"}
+              </Label>
+              {noteMode === "cloze" && clozeIndices.length > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {isEditMode
+                    ? `Active cloze: c${editingCard?.clozeIndex ?? clozeIndices[0]}`
+                    : `Will create ${clozeIndices.length} card(s): ${clozeIndices.map((i) => `c${i}`).join(", ")}`}
+                </span>
+              )}
+            </div>
             <MarkdownEditor
               id="card-front"
               value={question}
               onChange={setQuestion}
-              placeholder="Question or prompt… (supports Markdown, `code`, $math$)"
+              placeholder={
+                noteMode === "cloze"
+                  ? "The capital of Nepal is {{c1::Kathmandu::city}}."
+                  : "Question or prompt… (supports Markdown, `code`, $math$)"
+              }
               minHeightClass="min-h-[82px] max-h-[120px]"
               defaultMode="split"
               autoFocus
@@ -250,16 +364,20 @@ export default function CardEditorDialog() {
             />
           </div>
 
-          {/* Back */}
+          {/* Back / Extra */}
           <div className="flex flex-col gap-1">
             <Label htmlFor="card-back" className="text-sm font-semibold">
-              Back
+              {noteMode === "cloze" ? "Extra (optional note shown on back)" : "Back"}
             </Label>
             <MarkdownEditor
               id="card-back"
               value={answer}
               onChange={setAnswer}
-              placeholder="Answer, explanation, code snippet, table, or $$formula$$…"
+              placeholder={
+                noteMode === "cloze"
+                  ? "Optional extra context, formula, or image…"
+                  : "Answer, explanation, code snippet, table, or $$formula$$…"
+              }
               minHeightClass="min-h-[104px] max-h-[160px]"
               defaultMode="split"
               onSubmitShortcut={() => void handleSave(isEditMode)}
@@ -328,7 +446,7 @@ export default function CardEditorDialog() {
 
         <DialogFooter className="flex-row items-center justify-between border-t border-border pt-3 sm:justify-between">
           <span className="hidden text-xs text-muted-foreground sm:inline">
-            Tip: Press <kbd className="rounded border border-border px-1 py-0.5 font-mono">Ctrl+Enter</kbd> to save
+            Tip: Press <kbd className="rounded border border-border px-1 py-0.5 font-mono">Ctrl+Enter</kbd> to save · paste/drop images to attach offline
           </span>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" onClick={closeDialog}>

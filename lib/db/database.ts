@@ -1,5 +1,15 @@
 import Dexie, { type Table } from "dexie";
-import type { BackupPayload, Card, Deck, Profile, Rating, ReviewLog } from "./types";
+import type {
+  BackupPayload,
+  Card,
+  CardType,
+  Deck,
+  MediaAsset,
+  Profile,
+  Rating,
+  ReviewLog,
+  SharedDeckPayload,
+} from "./types";
 import { createInitialCardFields, scheduleCard } from "@/lib/srs/sm2";
 
 export class NascardDB extends Dexie {
@@ -7,6 +17,7 @@ export class NascardDB extends Dexie {
   decks!: Table<Deck, string>;
   cards!: Table<Card, string>;
   reviews!: Table<ReviewLog, string>;
+  media!: Table<MediaAsset, string>;
 
   constructor() {
     super("nascard-db");
@@ -15,6 +26,14 @@ export class NascardDB extends Dexie {
       decks: "id, profileId, [profileId+title], createdAt",
       cards: "id, profileId, deckId, state, due, suspended, isStarred, *tags, [deckId+state]",
       reviews: "id, profileId, deckId, cardId, reviewedAt, [profileId+reviewedAt], [deckId+reviewedAt]",
+    });
+    this.version(2).stores({
+      profiles: "id, name, createdAt",
+      decks: "id, profileId, [profileId+title], createdAt",
+      cards:
+        "id, profileId, deckId, state, due, suspended, isStarred, *tags, [deckId+state], noteGroupId",
+      reviews: "id, profileId, deckId, cardId, reviewedAt, [profileId+reviewedAt], [deckId+reviewedAt]",
+      media: "id, createdAt",
     });
   }
 }
@@ -54,6 +73,30 @@ export async function ensureDefaultProfile(): Promise<Profile> {
     });
   }
   return bootstrapPromise;
+}
+
+// ---------------------------------------------------------------------------
+// Media (IndexedDB Blobs)
+// ---------------------------------------------------------------------------
+
+export async function saveMediaBlob(file: Blob, name?: string): Promise<MediaAsset> {
+  const asset: MediaAsset = {
+    id: crypto.randomUUID(),
+    name,
+    mimeType: file.type || "application/octet-stream",
+    data: file,
+    createdAt: Date.now(),
+  };
+  await db.media.add(asset);
+  return asset;
+}
+
+export async function getMediaBlob(id: string): Promise<MediaAsset | undefined> {
+  return db.media.get(id);
+}
+
+export async function deleteMediaBlob(id: string): Promise<void> {
+  await db.media.delete(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -124,7 +167,11 @@ export async function createDeck(params: {
   dailyNewLimit?: number;
   dailyReviewLimit?: number;
 }): Promise<Deck> {
-  const title = params.title.trim();
+  const title = params.title
+    .split("::")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join("::");
   if (!title) throw new Error("Deck title is required");
 
   const dup = await db.decks
@@ -162,7 +209,11 @@ export async function updateDeck(
   if (!existing) throw new Error("Deck not found");
 
   if (updates.title !== undefined) {
-    const trimmed = updates.title.trim();
+    const trimmed = updates.title
+      .split("::")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join("::");
     if (!trimmed) throw new Error("Deck title is required");
     const dup = await db.decks
       .where("profileId")
@@ -227,11 +278,15 @@ export async function createCard(params: {
   answer: string;
   tags?: string[];
   isStarred?: boolean;
+  cardType?: CardType;
+  clozeIndex?: number;
+  noteGroupId?: string;
 }): Promise<Card> {
   const question = params.question.trim();
   const answer = params.answer.trim();
+  const cardType = params.cardType ?? "basic";
   if (!question) throw new Error("Front content is required");
-  if (!answer) throw new Error("Back content is required");
+  if (cardType === "basic" && !answer) throw new Error("Back content is required");
 
   const now = Date.now();
   const card: Card = {
@@ -243,6 +298,9 @@ export async function createCard(params: {
     tags: normalizeTags(params.tags ?? []),
     isStarred: params.isStarred ?? false,
     suspended: false,
+    cardType,
+    clozeIndex: params.clozeIndex,
+    noteGroupId: params.noteGroupId,
     ...createInitialCardFields(now),
     createdAt: now,
     updatedAt: now,
@@ -253,7 +311,19 @@ export async function createCard(params: {
 
 export async function updateCard(
   id: string,
-  updates: Partial<Pick<Card, "deckId" | "question" | "answer" | "tags" | "isStarred" | "suspended">>
+  updates: Partial<
+    Pick<
+      Card,
+      | "deckId"
+      | "question"
+      | "answer"
+      | "tags"
+      | "isStarred"
+      | "suspended"
+      | "cardType"
+      | "clozeIndex"
+    >
+  >
 ): Promise<void> {
   const payload: Partial<Card> = { ...updates, updatedAt: Date.now() };
   if (updates.tags !== undefined) {
@@ -351,15 +421,84 @@ export async function undoReview(previousCard: Card, reviewLogId: string): Promi
 }
 
 // ---------------------------------------------------------------------------
-// Backup / Reset / Sample Data
+// Single-Deck Sharing / Backup / Reset / Sample Data
 // ---------------------------------------------------------------------------
 
+export async function buildSharedDeckPayload(deckId: string): Promise<SharedDeckPayload> {
+  const deck = await db.decks.get(deckId);
+  if (!deck) throw new Error("Deck not found");
+  const cards = await db.cards.where("deckId").equals(deckId).toArray();
+
+  return {
+    version: 1,
+    kind: "nascard-deck",
+    exportedAt: new Date().toISOString(),
+    deck: {
+      title: deck.title,
+      description: deck.description,
+    },
+    cards: cards.map((c) => ({
+      question: c.question,
+      answer: c.answer,
+      tags: c.tags,
+      cardType: c.cardType,
+      clozeIndex: c.clozeIndex,
+    })),
+  };
+}
+
+export async function importSharedDeckPayload(
+  profileId: string,
+  payload: SharedDeckPayload,
+  overrideTitle?: string
+): Promise<{ deck: Deck; cardCount: number }> {
+  let title = (overrideTitle ?? payload.deck.title).trim();
+  if (!title) title = "Imported Deck";
+
+  // Deduplicate deck name cleanly so importing a friend's deck never fails on collision
+  const existingDecks = await db.decks.where("profileId").equals(profileId).toArray();
+  const titles = new Set(existingDecks.map((d) => d.title.toLowerCase()));
+  if (titles.has(title.toLowerCase())) {
+    let n = 2;
+    while (titles.has(`${title} (${n})`.toLowerCase())) n++;
+    title = `${title} (${n})`;
+  }
+
+  const deck = await createDeck({
+    profileId,
+    title,
+    description: payload.deck.description,
+  });
+
+  const base = Date.now();
+  await db.cards.bulkAdd(
+    payload.cards.map((c, i) => ({
+      id: crypto.randomUUID(),
+      profileId,
+      deckId: deck.id,
+      question: c.question,
+      answer: c.answer,
+      tags: normalizeTags(c.tags ?? []),
+      isStarred: false,
+      suspended: false,
+      cardType: c.cardType ?? "basic",
+      clozeIndex: c.clozeIndex,
+      ...createInitialCardFields(base + i),
+      createdAt: base + i,
+      updatedAt: base + i,
+    }))
+  );
+
+  return { deck, cardCount: payload.cards.length };
+}
+
 export async function resetAllData(): Promise<Profile> {
-  await db.transaction("rw", db.profiles, db.decks, db.cards, db.reviews, async () => {
+  await db.transaction("rw", db.profiles, db.decks, db.cards, db.reviews, db.media, async () => {
     await db.reviews.clear();
     await db.cards.clear();
     await db.decks.clear();
     await db.profiles.clear();
+    await db.media.clear();
   });
   return ensureDefaultProfile();
 }
@@ -414,20 +553,28 @@ export async function seedSampleDeck(profileId: string): Promise<Deck> {
   const deck = await createDeck({
     profileId,
     title: deckTitle,
-    description: "Sample flashcards demonstrating Markdown, code blocks, math, and SM-2 study.",
+    description: "Sample flashcards demonstrating Markdown, code blocks, math, cloze, and SM-2 study.",
   });
 
-  const sampleCards: Array<{ question: string; answer: string; tags: string[] }> = [
+  const sampleCards: Array<{
+    question: string;
+    answer: string;
+    tags: string[];
+    cardType?: CardType;
+    clozeIndex?: number;
+  }> = [
     {
       question: "What is the **capital of Nepal**?",
       answer: "**Kathmandu** — located in the Kathmandu Valley in the foothills of the Himalayas.",
       tags: ["geography", "sample"],
     },
     {
-      question: "What is the **SM-2 algorithm** used for in Anki?",
-      answer:
-        "SM-2 is a **spaced repetition** algorithm that adjusts review intervals based on your recall rating (`Again`, `Hard`, `Good`, `Easy`) and each card's **ease factor** (starting at `2.5`, minimum `1.3`).",
-      tags: ["srs", "sample"],
+      question:
+        "The SM-2 algorithm starts every new card with an ease factor of {{c1::2.5}} and enforces a minimum floor of {{c2::1.3::lowest ease}}.",
+      answer: "Default ease is 2.5; it never drops below 1.3.",
+      tags: ["srs", "cloze", "sample"],
+      cardType: "cloze",
+      clozeIndex: 1,
     },
     {
       question: "Write the **quadratic formula** in math notation.",
@@ -459,6 +606,8 @@ export async function seedSampleDeck(profileId: string): Promise<Deck> {
       tags: sc.tags,
       isStarred: i === 0,
       suspended: false,
+      cardType: sc.cardType ?? "basic",
+      clozeIndex: sc.clozeIndex,
       ...createInitialCardFields(base + i),
       createdAt: base + i,
       updatedAt: base + i,
