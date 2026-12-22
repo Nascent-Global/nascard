@@ -22,6 +22,7 @@ export default function MenuBar() {
   const router = useRouter();
   const openProfileDialog = useProfileDialogStore((s) => s.openDialog);
   const openAddCard = useAppStore((s) => s.openAddCard);
+  const openCramDialog = useAppStore((s) => s.openCramDialog);
   const openImportExport = useAppStore((s) => s.openImportExport);
   const setPreferencesOpen = useAppStore((s) => s.setPreferencesOpen);
   const setAboutOpen = useAppStore((s) => s.setAboutOpen);
@@ -42,6 +43,12 @@ export default function MenuBar() {
             Switch Profile <MenubarShortcut>Ctrl+Shift+P</MenubarShortcut>
           </MenubarItem>
           <MenubarSeparator />
+          <MenubarItem onClick={() => openImportExport("deck-json")}>
+            Import Deck JSON (.nascard.json)
+          </MenubarItem>
+          <MenubarItem onClick={() => openImportExport("apkg")}>
+            Import Anki Deck (.apkg)
+          </MenubarItem>
           <MenubarItem onClick={() => openImportExport("csv-import")}>
             Import CSV / TSV <MenubarShortcut>Ctrl+I</MenubarShortcut>
           </MenubarItem>
@@ -86,6 +93,9 @@ export default function MenuBar() {
         <MenubarContent>
           <MenubarItem onClick={() => openAddCard()}>
             Add Card <MenubarShortcut>A</MenubarShortcut>
+          </MenubarItem>
+          <MenubarItem onClick={() => openCramDialog()}>
+            Custom Study / Cram
           </MenubarItem>
           <MenubarItem onClick={() => router.push("/browse")}>
             Card Browser

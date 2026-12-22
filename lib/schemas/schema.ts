@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const CardStateSchema = z.enum(["new", "learning", "review", "relearning"]);
+export const CardTypeSchema = z.enum(["basic", "cloze"]);
 export const RatingSchema = z.union([
   z.literal(1),
   z.literal(2),
@@ -16,7 +17,7 @@ export const ProfileInputSchema = z.object({
 });
 
 export const DeckInputSchema = z.object({
-  title: z.string().trim().min(1, "Deck title is required").max(100),
+  title: z.string().trim().min(1, "Deck title is required").max(120),
   description: z.string().trim().max(500).default(""),
   dailyNewLimit: z.number().int().min(0).max(9999).optional(),
   dailyReviewLimit: z.number().int().min(0).max(9999).optional(),
@@ -27,10 +28,12 @@ export const CardInputSchema = z.object({
   deckId: z.string().min(1, "Please select a deck"),
   profileId: z.string().min(1),
   question: z.string().trim().min(1, "Front content is required"),
-  answer: z.string().trim().min(1, "Back content is required"),
+  answer: z.string().trim().default(""),
   tags: z.array(z.string().trim().min(1)).default([]),
   isStarred: z.boolean().default(false),
   suspended: z.boolean().default(false),
+  cardType: CardTypeSchema.default("basic"),
+  clozeIndex: z.number().int().min(1).optional(),
 });
 
 export const ProfileRecordSchema = z.object({
@@ -63,6 +66,9 @@ export const CardRecordSchema = z.object({
   tags: z.array(z.string()),
   isStarred: z.boolean(),
   suspended: z.boolean(),
+  cardType: CardTypeSchema.optional(),
+  clozeIndex: z.number().int().min(1).optional(),
+  noteGroupId: z.string().optional(),
   state: CardStateSchema,
   due: z.number(),
   interval: z.number().min(0),
@@ -98,6 +104,25 @@ export const BackupSchema = z.object({
   decks: z.array(DeckRecordSchema),
   cards: z.array(CardRecordSchema),
   reviews: z.array(ReviewLogRecordSchema),
+});
+
+export const SharedDeckCardSchema = z.object({
+  question: z.string().min(1),
+  answer: z.string(),
+  tags: z.array(z.string()).default([]),
+  cardType: CardTypeSchema.optional(),
+  clozeIndex: z.number().int().min(1).optional(),
+});
+
+export const SharedDeckSchema = z.object({
+  version: z.literal(1),
+  kind: z.literal("nascard-deck"),
+  exportedAt: z.string(),
+  deck: z.object({
+    title: z.string().trim().min(1).max(120),
+    description: z.string().max(500).default(""),
+  }),
+  cards: z.array(SharedDeckCardSchema),
 });
 
 export type ProfileInput = z.infer<typeof ProfileInputSchema>;

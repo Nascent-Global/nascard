@@ -18,15 +18,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAppStore } from "@/store/appStore";
+import { useAppStore, type ImportExportTab } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import {
+  createDeck,
   db,
   ensureDefaultProfile,
   exportDatabasePayload,
+  importSharedDeckPayload,
   restoreDatabasePayload,
 } from "@/lib/db/database";
 import { formatBackupFilename, parseBackupJson } from "@/lib/io/backup";
+import { parseSharedDeckJson } from "@/lib/io/shareDeck";
+import { parseApkgFile } from "@/lib/io/apkg";
 import {
   downloadTextFile,
   mapRowsToCards,
@@ -35,7 +39,7 @@ import {
   type Delimiter,
 } from "@/lib/io/csv";
 import { createInitialCardFields } from "@/lib/srs/sm2";
-import type { BackupPayload } from "@/lib/db/types";
+import type { BackupPayload, SharedDeckPayload } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
 
 export default function ImportExportDialog() {
@@ -48,12 +52,21 @@ export default function ImportExportDialog() {
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
 
-  const [tab, setTab] = useState<"backup" | "csv-import" | "csv-export">(initialTab);
+  const [tab, setTab] = useState<ImportExportTab>(initialTab);
 
   // Backup state
   const [parsedBackup, setParsedBackup] = useState<BackupPayload | null>(null);
   const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
   const [backupError, setBackupError] = useState<string | null>(null);
+
+  // Single-deck JSON import state
+  const [parsedDeck, setParsedDeck] = useState<SharedDeckPayload | null>(null);
+  const [deckJsonError, setDeckJsonError] = useState<string | null>(null);
+
+  // .apkg import state
+  const [apkgImporting, setApkgImporting] = useState(false);
+  const [apkgError, setApkgError] = useState<string | null>(null);
+  const [apkgSummary, setApkgSummary] = useState<string | null>(null);
 
   // CSV Import state
   const [csvText, setCsvText] = useState("");
@@ -72,8 +85,12 @@ export default function ImportExportDialog() {
     if (isOpen) {
       setTab(initialTab);
       setBackupError(null);
+      setDeckJsonError(null);
+      setApkgError(null);
+      setApkgSummary(null);
       setCsvError(null);
       setParsedBackup(null);
+      setParsedDeck(null);
       if (decks.length > 0 && !decks.some((d) => d.id === targetDeckId)) {
         setTargetDeckId(decks[0].id);
       }
@@ -154,6 +171,95 @@ export default function ImportExportDialog() {
     }
   };
 
+  const handleDeckJsonChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setDeckJsonError(null);
+    setParsedDeck(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const res = parseSharedDeckJson(text);
+    if (!res.ok) {
+      setDeckJsonError(res.error);
+      return;
+    }
+    setParsedDeck(res.payload);
+  };
+
+  const handleImportSharedDeck = async () => {
+    if (!profile || !parsedDeck) return;
+    try {
+      const { deck, cardCount } = await importSharedDeckPayload(profile.id, parsedDeck);
+      toast(`Imported "${deck.title}" (${cardCount} cards)`, "success");
+      setParsedDeck(null);
+      closeDialog();
+    } catch (err) {
+      setDeckJsonError(err instanceof Error ? err.message : "Import failed");
+    }
+  };
+
+  const handleApkgFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !profile) return;
+    setApkgError(null);
+    setApkgSummary(null);
+    setApkgImporting(true);
+    try {
+      const parsed = await parseApkgFile(file);
+      if (parsed.cards.length === 0) {
+        setApkgError("No cards could be extracted from this .apkg package.");
+        return;
+      }
+
+      // Create or reuse decks by name within current profile
+      const existingDecks = await db.decks.where("profileId").equals(profile.id).toArray();
+      const deckIdByName = new Map<string, string>();
+      for (const d of existingDecks) {
+        deckIdByName.set(d.title.toLowerCase(), d.id);
+      }
+
+      for (const deckName of parsed.deckNames) {
+        if (!deckIdByName.has(deckName.toLowerCase())) {
+          const created = await createDeck({
+            profileId: profile.id,
+            title: deckName,
+            description: "Imported from Anki (.apkg)",
+          });
+          deckIdByName.set(deckName.toLowerCase(), created.id);
+        }
+      }
+
+      const base = Date.now();
+      await db.cards.bulkAdd(
+        parsed.cards.map((c, i) => ({
+          id: crypto.randomUUID(),
+          profileId: profile.id,
+          deckId: deckIdByName.get(c.deckName.toLowerCase())!,
+          question: c.question,
+          answer: c.answer,
+          tags: c.tags,
+          isStarred: false,
+          suspended: false,
+          cardType: c.cardType,
+          clozeIndex: c.clozeIndex,
+          ...createInitialCardFields(base + i),
+          createdAt: base + i,
+          updatedAt: base + i,
+        }))
+      );
+
+      const summary = `Imported ${parsed.cards.length} cards across ${parsed.deckNames.length} deck(s)${
+        parsed.mediaCount > 0 ? ` and ${parsed.mediaCount} image(s)` : ""
+      }.`;
+      setApkgSummary(summary);
+      toast(summary, "success");
+    } catch (err) {
+      setApkgError(err instanceof Error ? err.message : "Failed to parse .apkg file");
+    } finally {
+      setApkgImporting(false);
+      e.target.value = "";
+    }
+  };
+
   const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -190,6 +296,7 @@ export default function ImportExportDialog() {
         tags: m.tags,
         isStarred: false,
         suspended: false,
+        cardType: "basic" as const,
         ...createInitialCardFields(base + i),
         createdAt: base + i,
         updatedAt: base + i,
@@ -228,31 +335,33 @@ export default function ImportExportDialog() {
     toast(`Exported ${cards.length} cards to ${ext.toUpperCase()}`, "success");
   };
 
+  const tabs: Array<[ImportExportTab, string]> = [
+    ["backup", "JSON Backup"],
+    ["deck-json", "Deck JSON"],
+    ["apkg", "Anki .apkg"],
+    ["csv-import", "CSV Import"],
+    ["csv-export", "CSV Export"],
+  ];
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
       <DialogContent className="flex max-h-[88vh] w-[95vw] !max-w-2xl flex-col gap-4 overflow-hidden">
         <DialogHeader>
           <DialogTitle>Import &amp; Export</DialogTitle>
           <DialogDescription>
-            Back up your full IndexedDB collection as JSON or import/export decks via CSV/TSV.
+            Back up your collection, import a friend&apos;s shared `.nascard.json` deck, import Anki `.apkg` packages, or use CSV/TSV.
           </DialogDescription>
         </DialogHeader>
 
         {/* Tabs */}
-        <div className="flex gap-1 rounded-lg border border-border bg-muted/60 p-1 text-sm">
-          {(
-            [
-              ["backup", "JSON Backup"],
-              ["csv-import", "CSV / TSV Import"],
-              ["csv-export", "CSV Export"],
-            ] as const
-          ).map(([id, label]) => (
+        <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/60 p-1 text-xs sm:text-sm">
+          {tabs.map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
               className={cn(
-                "flex-1 rounded-md px-3 py-1.5 font-medium cursor-pointer transition-colors",
+                "flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 font-medium cursor-pointer transition-colors",
                 tab === id
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -333,6 +442,68 @@ export default function ImportExportDialog() {
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {tab === "deck-json" && (
+            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
+              <h3 className="text-sm font-semibold">Import Shared Deck (`.nascard.json`)</h3>
+              <p className="text-xs text-muted-foreground">
+                Imports a single deck file shared by a friend into profile{" "}
+                <strong>{profile?.name ?? "Default"}</strong> with fresh New cards.
+              </p>
+              <input
+                type="file"
+                accept="application/json,.json"
+                onChange={handleDeckJsonChange}
+                className="text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-accent cursor-pointer"
+              />
+              {deckJsonError && <p className="text-sm text-destructive">{deckJsonError}</p>}
+              {parsedDeck && (
+                <div className="flex flex-col gap-2 rounded-md border border-border bg-card p-3 text-sm">
+                  <div className="font-semibold">{parsedDeck.deck.title}</div>
+                  {parsedDeck.deck.description && (
+                    <div className="text-xs text-muted-foreground">
+                      {parsedDeck.deck.description}
+                    </div>
+                  )}
+                  <div className="text-xs text-muted-foreground">
+                    Contains <strong>{parsedDeck.cards.length}</strong> card(s)
+                  </div>
+                  <div>
+                    <Button size="sm" onClick={() => void handleImportSharedDeck()}>
+                      <Upload className="size-4" /> Import Deck
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "apkg" && (
+            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
+              <h3 className="text-sm font-semibold">Import Anki Deck Package (`.apkg`)</h3>
+              <p className="text-xs text-muted-foreground">
+                Parses `.apkg` archives entirely in your browser (using local WASM SQLite). Imports basic &amp; cloze notes, preserves nested deck names (`::`), converts basic HTML to Markdown, and stores embedded images offline in IndexedDB.
+              </p>
+              <input
+                type="file"
+                accept=".apkg,application/zip"
+                disabled={apkgImporting}
+                onChange={handleApkgFileChange}
+                className="text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-accent cursor-pointer disabled:opacity-50"
+              />
+              {apkgImporting && (
+                <p className="text-xs text-muted-foreground">
+                  Unpacking .apkg and reading SQLite collection…
+                </p>
+              )}
+              {apkgError && <p className="text-sm text-destructive">{apkgError}</p>}
+              {apkgSummary && (
+                <p className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-sm text-emerald-700 dark:text-emerald-300">
+                  {apkgSummary}
+                </p>
+              )}
             </div>
           )}
 

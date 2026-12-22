@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import {
   Bold,
+  Braces,
   Code,
   FileCode2,
   Heading2,
@@ -14,8 +15,11 @@ import {
   Minus,
   Quote,
   Sigma,
+  Upload,
 } from "lucide-react";
 import MarkdownContent from "./MarkdownContent";
+import { saveMediaBlob } from "@/lib/db/database";
+import { useAppStore } from "@/store/appStore";
 import { cn } from "@/lib/utils";
 
 type EditorMode = "write" | "split" | "preview";
@@ -36,7 +40,7 @@ export default function MarkdownEditor({
   id,
   value,
   onChange,
-  placeholder = "Write Markdown… supports **bold**, `code`, tables, and $math$",
+  placeholder = "Write Markdown… supports **bold**, `code`, tables, $math$, and {{c1::cloze}}",
   minHeightClass = "min-h-[160px]",
   defaultMode = "split",
   autoFocus = false,
@@ -44,8 +48,26 @@ export default function MarkdownEditor({
   inputRef,
 }: MarkdownEditorProps) {
   const internalRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = inputRef ?? internalRef;
   const [mode, setMode] = useState<EditorMode>(defaultMode);
+  const toast = useAppStore((s) => s.toast);
+
+  const insertAtCursor = (snippet: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      onChange(value + snippet);
+      return;
+    }
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const next = value.slice(0, start) + snippet + value.slice(end);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + snippet.length, start + snippet.length);
+    });
+  };
 
   const wrapSelection = (before: string, after = before, fallback = "text") => {
     const el = textareaRef.current;
@@ -72,6 +94,38 @@ export default function MarkdownEditor({
       el.focus();
       el.setSelectionRange(start + prefix.length, start + prefix.length);
     });
+  };
+
+  const handleImageFile = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast("Please choose an image file", "error");
+      return;
+    }
+    try {
+      const saved = await saveMediaBlob(file, file.name);
+      const label = file.name.replace(/\.[^.]+$/, "") || "image";
+      insertAtCursor(`![${label}](nascard-media://${saved.id})`);
+      toast("Image attached (stored offline in IndexedDB)", "success");
+    } catch {
+      toast("Failed to attach image", "error");
+    }
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData.items);
+    const imageItem = items.find((i) => i.type.startsWith("image/"));
+    if (!imageItem) return;
+    const file = imageItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    await handleImageFile(file);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLTextAreaElement>) => {
+    const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith("image/"));
+    if (!file) return;
+    e.preventDefault();
+    await handleImageFile(file);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -119,6 +173,11 @@ export default function MarkdownEditor({
       label: "Math ($...$)",
       action: () => wrapSelection("$", "$", "E = mc^2"),
     },
+    {
+      icon: Braces,
+      label: "Cloze ({{c1::...}})",
+      action: () => wrapSelection("{{c1::", "}}", "answer"),
+    },
     { icon: List, label: "Bullet list", action: () => insertPrefix("- ") },
     { icon: ListOrdered, label: "Numbered list", action: () => insertPrefix("1. ") },
     { icon: Quote, label: "Quote", action: () => insertPrefix("> ") },
@@ -128,11 +187,28 @@ export default function MarkdownEditor({
       label: "Image URL",
       action: () => wrapSelection("![", "](https://)", "alt"),
     },
+    {
+      icon: Upload,
+      label: "Upload image (offline blob)",
+      action: () => fileInputRef.current?.click(),
+    },
     { icon: Minus, label: "Divider", action: () => wrapSelection("\n---\n", "", "") },
   ];
 
   return (
     <div className="flex flex-col overflow-hidden rounded-lg border border-input bg-card">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImageFile(f);
+          e.target.value = "";
+        }}
+      />
+
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-0.5">
@@ -183,6 +259,8 @@ export default function MarkdownEditor({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={(e) => void handlePaste(e)}
+            onDrop={(e) => void handleDrop(e)}
             placeholder={placeholder}
             autoFocus={autoFocus}
             className={cn(

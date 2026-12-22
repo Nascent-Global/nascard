@@ -80,9 +80,9 @@ export default function CreateDeckDialog() {
               id="deck-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. System Design, Japanese N5"
+              placeholder="e.g. CS::Algorithms or Japanese::N5"
               autoFocus
-              maxLength={100}
+              maxLength={120}
             />
           </div>
           <div className="flex flex-col gap-1.5">

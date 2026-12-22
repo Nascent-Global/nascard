@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 export type ThemeMode = "light" | "dark" | "system";
+export type ImportExportTab = "backup" | "deck-json" | "apkg" | "csv-import" | "csv-export";
 
 export interface ToastMessage {
   id: string;
@@ -16,6 +17,7 @@ interface AppState {
   zoomLevel: number;
   showAnswerTimer: boolean;
   showKeyboardHints: boolean;
+  collapsedDeckPaths: string[];
 
   setActiveProfileId: (id: string | null) => void;
   setTheme: (theme: ThemeMode) => void;
@@ -25,6 +27,7 @@ interface AppState {
   resetZoom: () => void;
   setShowAnswerTimer: (show: boolean) => void;
   setShowKeyboardHints: (show: boolean) => void;
+  toggleDeckCollapsed: (path: string) => void;
 
   // Ephemeral dialog states
   isCardDialogOpen: boolean;
@@ -38,12 +41,21 @@ interface AppState {
   openDeckSettings: (deckId: string) => void;
   closeDeckSettings: () => void;
 
+  sharingDeckId: string | null;
+  openShareDeck: (deckId: string) => void;
+  closeShareDeck: () => void;
+
+  isCramDialogOpen: boolean;
+  cramDefaultDeckId: string | null;
+  openCramDialog: (deckId?: string | null) => void;
+  closeCramDialog: () => void;
+
   isPreferencesOpen: boolean;
   setPreferencesOpen: (open: boolean) => void;
 
   isImportExportOpen: boolean;
-  importExportTab: "backup" | "csv-import" | "csv-export";
-  openImportExport: (tab?: "backup" | "csv-import" | "csv-export") => void;
+  importExportTab: ImportExportTab;
+  openImportExport: (tab?: ImportExportTab) => void;
   closeImportExport: () => void;
 
   isAboutOpen: boolean;
@@ -65,6 +77,7 @@ export const useAppStore = create<AppState>()(
       zoomLevel: 1,
       showAnswerTimer: true,
       showKeyboardHints: true,
+      collapsedDeckPaths: [],
 
       setActiveProfileId: (id) => set({ activeProfileId: id }),
       setTheme: (theme) => set({ theme }),
@@ -81,6 +94,12 @@ export const useAppStore = create<AppState>()(
       resetZoom: () => set({ zoomLevel: 1 }),
       setShowAnswerTimer: (show) => set({ showAnswerTimer: show }),
       setShowKeyboardHints: (show) => set({ showKeyboardHints: show }),
+      toggleDeckCollapsed: (path) =>
+        set((s) => ({
+          collapsedDeckPaths: s.collapsedDeckPaths.includes(path)
+            ? s.collapsedDeckPaths.filter((p) => p !== path)
+            : [...s.collapsedDeckPaths, path],
+        })),
 
       isCardDialogOpen: false,
       editingCardId: null,
@@ -95,6 +114,17 @@ export const useAppStore = create<AppState>()(
       editingDeckId: null,
       openDeckSettings: (deckId) => set({ editingDeckId: deckId }),
       closeDeckSettings: () => set({ editingDeckId: null }),
+
+      sharingDeckId: null,
+      openShareDeck: (deckId) => set({ sharingDeckId: deckId }),
+      closeShareDeck: () => set({ sharingDeckId: null }),
+
+      isCramDialogOpen: false,
+      cramDefaultDeckId: null,
+      openCramDialog: (deckId = null) =>
+        set({ isCramDialogOpen: true, cramDefaultDeckId: deckId }),
+      closeCramDialog: () =>
+        set({ isCramDialogOpen: false, cramDefaultDeckId: null }),
 
       isPreferencesOpen: false,
       setPreferencesOpen: (open) => set({ isPreferencesOpen: open }),
@@ -127,6 +157,7 @@ export const useAppStore = create<AppState>()(
         zoomLevel: state.zoomLevel,
         showAnswerTimer: state.showAnswerTimer,
         showKeyboardHints: state.showKeyboardHints,
+        collapsedDeckPaths: state.collapsedDeckPaths,
       }),
     }
   )

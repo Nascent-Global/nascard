@@ -1,5 +1,7 @@
 export type CardState = "new" | "learning" | "review" | "relearning";
 
+export type CardType = "basic" | "cloze";
+
 /** 1 = Again, 2 = Hard, 3 = Good, 4 = Easy */
 export type Rating = 1 | 2 | 3 | 4;
 
@@ -33,6 +35,9 @@ export interface Card {
   tags: string[];
   isStarred: boolean;
   suspended: boolean;
+  cardType?: CardType;
+  clozeIndex?: number;
+  noteGroupId?: string;
   state: CardState;
   /** Epoch milliseconds when the card is next due (for new cards, creation order) */
   due: number;
@@ -66,6 +71,14 @@ export interface ReviewLog {
   reviewedAt: number;
 }
 
+export interface MediaAsset {
+  id: string;
+  name?: string;
+  mimeType: string;
+  data: Blob;
+  createdAt: number;
+}
+
 export interface DeckCounts {
   newCount: number;
   learnCount: number;
@@ -82,4 +95,23 @@ export interface BackupPayload {
   decks: Deck[];
   cards: Card[];
   reviews: ReviewLog[];
+}
+
+export interface SharedDeckCard {
+  question: string;
+  answer: string;
+  tags: string[];
+  cardType?: CardType;
+  clozeIndex?: number;
+}
+
+export interface SharedDeckPayload {
+  version: 1;
+  kind: "nascard-deck";
+  exportedAt: string;
+  deck: {
+    title: string;
+    description: string;
+  };
+  cards: SharedDeckCard[];
 }

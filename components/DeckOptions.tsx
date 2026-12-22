@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Upload } from "lucide-react";
+import { Plus, Upload, Zap } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Button } from "./ui/button";
 import { db } from "@/lib/db/database";
@@ -11,6 +11,7 @@ import { useActiveProfile } from "./logic/useActiveProfile";
 export default function DeckOptions() {
   const openCreateDeck = useDeckStore((s) => s.openDialog);
   const openImportExport = useAppStore((s) => s.openImportExport);
+  const openCramDialog = useAppStore((s) => s.openCramDialog);
   const profile = useActiveProfile();
 
   const deckCount = useLiveQuery(async () => {
@@ -25,8 +26,11 @@ export default function DeckOptions() {
       <Button onClick={openCreateDeck} variant="outline" size="sm">
         <Plus className="size-4" /> Create Deck
       </Button>
+      <Button onClick={() => openCramDialog()} variant="outline" size="sm">
+        <Zap className="size-4 text-amber-500" /> Custom Study
+      </Button>
       <Button
-        onClick={() => openImportExport("csv-import")}
+        onClick={() => openImportExport("apkg")}
         variant="outline"
         size="sm"
       >

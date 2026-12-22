@@ -14,6 +14,7 @@ import {
   Search,
   Star,
   Undo2,
+  Zap,
 } from "lucide-react";
 import { Button } from "./ui/button";
 import MarkdownContent from "./MarkdownContent";
@@ -25,6 +26,8 @@ import {
   pickNextCard,
   previewIntervals,
 } from "@/lib/srs/sm2";
+import { renderClozeText } from "@/lib/srs/cloze";
+import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { isTypingTarget } from "./logic/handleKeyboard";
@@ -38,6 +41,12 @@ interface UndoEntry {
 export default function StudySession() {
   const searchParams = useSearchParams();
   const deckId = searchParams.get("deckId");
+  const mode = searchParams.get("mode");
+  const cramFilter = searchParams.get("filter") ?? "all";
+  const cramTag = searchParams.get("tag") ?? "all";
+  const cramLimit = Math.max(1, Math.min(500, Number(searchParams.get("limit") ?? 25) || 25));
+  const isCramMode = mode === "cram";
+
   const profile = useActiveProfile();
 
   const openAddCard = useAppStore((s) => s.openAddCard);
@@ -62,23 +71,59 @@ export default function StudySession() {
     cardId: string;
     oldUpdatedAt: number;
   } | null>(null);
+  // Cram queue stores ordered card IDs so cram never mutates SM-2 scheduling
+  const [cramQueue, setCramQueue] = useState<string[] | null>(null);
   const cardStartedAtRef = useRef<number>(Date.now());
 
   const anyDialogOpen =
     isCardDialogOpen || isPreferencesOpen || isImportExportOpen || isAboutOpen;
 
   const data = useLiveQuery(async () => {
-    if (!deckId || !profile) return null;
-    const [deck, cards, reviews] = await Promise.all([
-      db.decks.get(deckId),
-      db.cards.where("deckId").equals(deckId).toArray(),
-      db.reviews.where("deckId").equals(deckId).toArray(),
+    if (!profile) return null;
+    if (!deckId && !isCramMode) return null;
+
+    const allDecks = await db.decks.where("profileId").equals(profile.id).toArray();
+    const rootDeck = deckId ? allDecks.find((d) => d.id === deckId) : undefined;
+
+    if (deckId && !rootDeck) {
+      return { deck: undefined, cards: [], reviewsToday: [] };
+    }
+
+    const scopeDeckIds = rootDeck
+      ? getDeckAndDescendantIds(allDecks, rootDeck.id)
+      : allDecks.map((d) => d.id);
+
+    const [allProfileCards, allProfileReviews] = await Promise.all([
+      db.cards.where("profileId").equals(profile.id).toArray(),
+      db.reviews.where("profileId").equals(profile.id).toArray(),
     ]);
-    if (!deck) return { deck: undefined, cards: [], reviewsToday: [] };
+
+    const scopeSet = new Set(scopeDeckIds);
+    const cards = allProfileCards.filter((c) => scopeSet.has(c.deckId));
     const dayStart = getStudyDayStart(Date.now(), profile.dayRolloverHour);
-    const reviewsToday = reviews.filter((r) => r.reviewedAt >= dayStart);
-    return { deck, cards, reviewsToday };
-  }, [deckId, profile]);
+    const reviewsToday = allProfileReviews.filter(
+      (r) => scopeSet.has(r.deckId) && r.reviewedAt >= dayStart
+    );
+
+    return { deck: rootDeck, cards, reviewsToday };
+  }, [deckId, isCramMode, profile]);
+
+  // Initialize cram queue once data loads
+  useEffect(() => {
+    if (!isCramMode || !data || cramQueue !== null) return;
+    let pool = data.cards.filter((c) => !c.suspended);
+    if (cramFilter === "lapsed") pool = pool.filter((c) => c.lapses > 0);
+    if (cramFilter === "starred") pool = pool.filter((c) => c.isStarred);
+    if (cramFilter === "new") pool = pool.filter((c) => c.state === "new");
+    if (cramTag !== "all") pool = pool.filter((c) => c.tags.includes(cramTag));
+    // Deterministic-ish shuffle for variety in cram
+    const ids = pool
+      .slice()
+      .sort(() => Math.random() - 0.5)
+      .slice(0, cramLimit)
+      .map((c) => c.id);
+    setCramQueue(ids);
+  }, [isCramMode, data, cramQueue, cramFilter, cramTag, cramLimit]);
 
   // Clear pendingAdvance once Dexie liveQuery reflects the updated card row
   useEffect(() => {
@@ -90,12 +135,17 @@ export default function StudySession() {
   }, [pendingAdvance, data?.cards]);
 
   const counts = useMemo(() => {
-    if (!data?.deck || !profile) return null;
+    if (!data || !profile || isCramMode) return null;
     return computeDeckCounts(data.cards, data.reviewsToday, profile, data.deck);
-  }, [data, profile]);
+  }, [data, profile, isCramMode]);
 
   const nextCard = useMemo(() => {
-    if (!data?.deck || !profile) return null;
+    if (!data || !profile) return null;
+    if (isCramMode) {
+      const nextId = cramQueue?.[0];
+      if (!nextId) return null;
+      return data.cards.find((c) => c.id === nextId && !c.suspended) ?? null;
+    }
     const candidates = pendingAdvance
       ? data.cards.filter(
           (c) =>
@@ -103,12 +153,12 @@ export default function StudySession() {
         )
       : data.cards;
     return pickNextCard(candidates, data.reviewsToday, profile, data.deck);
-  }, [data, profile, pendingAdvance]);
+  }, [data, profile, pendingAdvance, isCramMode, cramQueue]);
 
-  // Keep current card stable while it is being displayed (e.g. if user stars/edits it)
-  // Never re-pin the card that was just rated before liveQuery updates.
+  // Keep current card stable while displayed; never re-pin the card just rated before liveQuery updates
   const activeCard = useMemo(() => {
     if (!data?.cards) return null;
+    if (isCramMode) return nextCard;
     if (pinnedCardId) {
       const found = data.cards.find((c) => c.id === pinnedCardId && !c.suspended);
       if (
@@ -123,11 +173,11 @@ export default function StudySession() {
       }
     }
     return nextCard;
-  }, [data?.cards, pinnedCardId, nextCard, pendingAdvance]);
+  }, [data?.cards, pinnedCardId, nextCard, pendingAdvance, isCramMode]);
 
   // Sync pinned card ID when advancing
   useEffect(() => {
-    if (pendingAdvance) return;
+    if (pendingAdvance || isCramMode) return;
     if (activeCard && activeCard.id !== pinnedCardId) {
       setPinnedCardId(activeCard.id);
       setRevealed(false);
@@ -137,7 +187,7 @@ export default function StudySession() {
       setPinnedCardId(null);
       setRevealed(false);
     }
-  }, [activeCard, pinnedCardId, pendingAdvance]);
+  }, [activeCard, pinnedCardId, pendingAdvance, isCramMode]);
 
   // Live elapsed timer
   useEffect(() => {
@@ -149,17 +199,34 @@ export default function StudySession() {
   }, [activeCard, revealed, showAnswerTimer]);
 
   const previews = useMemo(
-    () => (activeCard ? previewIntervals(activeCard) : null),
-    [activeCard]
+    () => (activeCard && !isCramMode ? previewIntervals(activeCard) : null),
+    [activeCard, isCramMode]
   );
 
   const handleRate = useCallback(
     async (rating: Rating) => {
       if (!activeCard || isRating) return;
+      const elapsedMs = Date.now() - cardStartedAtRef.current;
+
+      if (isCramMode) {
+        setCramQueue((prev) => {
+          if (!prev || prev.length === 0) return prev;
+          const [current, ...rest] = prev;
+          // Re-queue "Again" cards to practice again in the same cram session
+          return rating === 1 ? [...rest, current] : rest;
+        });
+        setSessionReviewed((n) => n + 1);
+        if (rating >= 2) setSessionPassed((n) => n + 1);
+        setSessionTotalMs((ms) => ms + elapsedMs);
+        setRevealed(false);
+        cardStartedAtRef.current = Date.now();
+        setElapsedSec(0);
+        return;
+      }
+
       setIsRating(true);
       const ratedCard = activeCard;
       try {
-        const elapsedMs = Date.now() - cardStartedAtRef.current;
         setPendingAdvance({ cardId: ratedCard.id, oldUpdatedAt: ratedCard.updatedAt });
         setPinnedCardId(null);
         setRevealed(false);
@@ -185,11 +252,11 @@ export default function StudySession() {
         setIsRating(false);
       }
     },
-    [activeCard, isRating, toast]
+    [activeCard, isRating, isCramMode, toast]
   );
 
   const handleUndo = useCallback(async () => {
-    if (undoStack.length === 0) return;
+    if (isCramMode || undoStack.length === 0) return;
     const last = undoStack[undoStack.length - 1];
     setPendingAdvance(null);
     await undoReview(last.previousCard, last.reviewLogId);
@@ -199,7 +266,7 @@ export default function StudySession() {
     setRevealed(false);
     cardStartedAtRef.current = Date.now();
     toast("Undid last review", "info");
-  }, [undoStack, toast]);
+  }, [undoStack, isCramMode, toast]);
 
   const handleToggleStar = useCallback(async () => {
     if (!activeCard) return;
@@ -210,10 +277,14 @@ export default function StudySession() {
   const handleSuspend = useCallback(async () => {
     if (!activeCard) return;
     await updateCard(activeCard.id, { suspended: true });
-    setPinnedCardId(null);
+    if (isCramMode) {
+      setCramQueue((prev) => (prev ? prev.filter((id) => id !== activeCard.id) : prev));
+    } else {
+      setPinnedCardId(null);
+    }
     setRevealed(false);
     toast("Card suspended (un-suspend in Browse)", "info");
-  }, [activeCard, toast]);
+  }, [activeCard, isCramMode, toast]);
 
   // Study keyboard shortcuts
   useEffect(() => {
@@ -222,7 +293,7 @@ export default function StudySession() {
       const isCtrl = e.ctrlKey || e.metaKey;
 
       if (isCtrl && e.key.toLowerCase() === "z") {
-        if (undoStack.length > 0) {
+        if (!isCramMode && undoStack.length > 0) {
           e.preventDefault();
           void handleUndo();
         }
@@ -266,6 +337,7 @@ export default function StudySession() {
     anyDialogOpen,
     activeCard,
     revealed,
+    isCramMode,
     undoStack.length,
     handleRate,
     handleUndo,
@@ -274,7 +346,7 @@ export default function StudySession() {
     openEditCard,
   ]);
 
-  if (!deckId) {
+  if (!deckId && !isCramMode) {
     return (
       <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">
         <p className="text-muted-foreground">No deck selected.</p>
@@ -293,7 +365,7 @@ export default function StudySession() {
     );
   }
 
-  if (!data.deck) {
+  if (deckId && !data.deck) {
     return (
       <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">
         <h2 className="text-lg font-semibold">Deck not found</h2>
@@ -307,34 +379,56 @@ export default function StudySession() {
     );
   }
 
-  const deck = data.deck;
+  const headerTitle = isCramMode
+    ? data.deck
+      ? `Cram: ${data.deck.title}`
+      : "Custom Study / Cram"
+    : data.deck?.title ?? "Study";
+
+  const isCloze = activeCard?.cardType === "cloze";
+  const clozeIdx = activeCard?.clozeIndex ?? 1;
+  const frontContent = activeCard
+    ? isCloze
+      ? renderClozeText(activeCard.question, clozeIdx, "front")
+      : activeCard.question
+    : "";
+  const backMainContent = activeCard
+    ? isCloze
+      ? renderClozeText(activeCard.question, clozeIdx, "back")
+      : activeCard.answer
+    : "";
 
   const ratingButtons: Array<{
     rating: Rating;
     label: string;
+    cramHint: string;
     className: string;
   }> = [
     {
       rating: 1,
       label: "Again",
+      cramHint: "Repeat",
       className:
         "border-red-500/40 bg-red-500/10 text-red-600 hover:bg-red-500/20 dark:text-red-400",
     },
     {
       rating: 2,
       label: "Hard",
+      cramHint: "Done",
       className:
         "border-amber-500/40 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400",
     },
     {
       rating: 3,
       label: "Good",
+      cramHint: "Done",
       className:
         "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400",
     },
     {
       rating: 4,
       label: "Easy",
+      cramHint: "Done",
       className:
         "border-blue-500/40 bg-blue-500/10 text-blue-700 hover:bg-blue-500/20 dark:text-blue-400",
     },
@@ -350,40 +444,47 @@ export default function StudySession() {
               <ArrowLeft className="size-4" />
             </Link>
           </Button>
-          <h1 className="truncate text-base font-semibold sm:text-lg">{deck.title}</h1>
+          {isCramMode && <Zap className="size-4 shrink-0 text-amber-500" />}
+          <h1 className="truncate text-base font-semibold sm:text-lg">{headerTitle}</h1>
         </div>
 
         <div className="flex items-center gap-3">
-          {counts && (
-            <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold tabular-nums">
-              <span
-                className={cn(
-                  "text-count-new",
-                  activeCard?.state === "new" && "underline underline-offset-4"
-                )}
-              >
-                {counts.newCount}
-              </span>
-              <span className="text-muted-foreground/40">·</span>
-              <span
-                className={cn(
-                  "text-count-learn",
-                  (activeCard?.state === "learning" || activeCard?.state === "relearning") &&
-                    "underline underline-offset-4"
-                )}
-              >
-                {counts.learnCount}
-              </span>
-              <span className="text-muted-foreground/40">·</span>
-              <span
-                className={cn(
-                  "text-count-due",
-                  activeCard?.state === "review" && "underline underline-offset-4"
-                )}
-              >
-                {counts.dueCount}
-              </span>
+          {isCramMode ? (
+            <div className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+              {cramQueue?.length ?? 0} left
             </div>
+          ) : (
+            counts && (
+              <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold tabular-nums">
+                <span
+                  className={cn(
+                    "text-count-new",
+                    activeCard?.state === "new" && "underline underline-offset-4"
+                  )}
+                >
+                  {counts.newCount}
+                </span>
+                <span className="text-muted-foreground/40">·</span>
+                <span
+                  className={cn(
+                    "text-count-learn",
+                    (activeCard?.state === "learning" || activeCard?.state === "relearning") &&
+                      "underline underline-offset-4"
+                  )}
+                >
+                  {counts.learnCount}
+                </span>
+                <span className="text-muted-foreground/40">·</span>
+                <span
+                  className={cn(
+                    "text-count-due",
+                    activeCard?.state === "review" && "underline underline-offset-4"
+                  )}
+                >
+                  {counts.dueCount}
+                </span>
+              </div>
+            )
           )}
 
           {showAnswerTimer && activeCard && (
@@ -403,12 +504,18 @@ export default function StudySession() {
           </div>
           <div className="flex flex-col gap-1">
             <h2 className="text-xl font-bold">
-              {data.cards.length === 0 ? "This deck has no cards yet" : "You're all caught up!"}
+              {isCramMode
+                ? "Cram session complete!"
+                : data.cards.length === 0
+                  ? "This deck has no cards yet"
+                  : "You're all caught up!"}
             </h2>
             <p className="text-sm text-muted-foreground">
-              {data.cards.length === 0
-                ? "Add flashcards to begin studying."
-                : "No new, learning, or due cards remain for today."}
+              {isCramMode
+                ? "Your regular SM-2 schedule was left untouched."
+                : data.cards.length === 0
+                  ? "Add flashcards to begin studying."
+                  : "No new, learning, or due cards remain for today."}
             </p>
           </div>
 
@@ -434,12 +541,20 @@ export default function StudySession() {
           )}
 
           <div className="flex flex-wrap justify-center gap-2">
-            <Button onClick={() => openAddCard(deck.id)}>
-              <Plus className="size-4" /> Add Cards
-            </Button>
+            {data.deck && (
+              <Button onClick={() => openAddCard(data.deck!.id)}>
+                <Plus className="size-4" /> Add Cards
+              </Button>
+            )}
             <Button variant="outline" asChild>
-              <Link href={`/browse?deckId=${encodeURIComponent(deck.id)}`}>
-                <Search className="size-4" /> Browse Deck
+              <Link
+                href={
+                  data.deck
+                    ? `/browse?deckId=${encodeURIComponent(data.deck.id)}`
+                    : "/browse"
+                }
+              >
+                <Search className="size-4" /> Browse Cards
               </Link>
             </Button>
             <Button variant="secondary" asChild>
@@ -454,8 +569,13 @@ export default function StudySession() {
             <div className="flex shrink-0 items-center justify-between border-b border-border/70 px-4 py-2 text-xs text-muted-foreground">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="rounded bg-muted px-1.5 py-0.5 font-medium capitalize text-foreground/80">
-                  {activeCard.state}
+                  {isCramMode ? "cram" : activeCard.state}
                 </span>
+                {isCloze && (
+                  <span className="rounded bg-purple-500/15 px-1.5 py-0.5 font-medium text-purple-700 dark:text-purple-300">
+                    cloze c{clozeIdx}
+                  </span>
+                )}
                 {activeCard.tags.slice(0, 4).map((t) => (
                   <span key={t} className="rounded bg-secondary px-1.5 py-0.5">
                     #{t}
@@ -490,28 +610,39 @@ export default function StudySession() {
                 >
                   <Ban className="size-3.5" />
                 </button>
-                <button
-                  type="button"
-                  disabled={undoStack.length === 0}
-                  onClick={() => void handleUndo()}
-                  title="Undo last review (Ctrl+Z)"
-                  className="rounded p-1.5 hover:bg-accent hover:text-foreground disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <Undo2 className="size-3.5" />
-                </button>
+                {!isCramMode && (
+                  <button
+                    type="button"
+                    disabled={undoStack.length === 0}
+                    onClick={() => void handleUndo()}
+                    title="Undo last review (Ctrl+Z)"
+                    className="rounded p-1.5 hover:bg-accent hover:text-foreground disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <Undo2 className="size-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Front & Back */}
             <div className="flex min-h-0 flex-1 flex-col justify-start gap-5 overflow-y-auto px-6 py-6 sm:px-10">
               <div className="text-center text-lg sm:text-xl">
-                <MarkdownContent content={activeCard.question} />
+                <MarkdownContent content={revealed && isCloze ? backMainContent : frontContent} />
               </div>
 
-              {revealed && (
+              {revealed && !isCloze && (
                 <>
                   <hr className="border-border" />
                   <div className="text-center text-base sm:text-lg">
+                    <MarkdownContent content={activeCard.answer} />
+                  </div>
+                </>
+              )}
+
+              {revealed && isCloze && activeCard.answer.trim() && (
+                <>
+                  <hr className="border-border" />
+                  <div className="text-center text-sm text-muted-foreground">
                     <MarkdownContent content={activeCard.answer} />
                   </div>
                 </>
@@ -536,7 +667,7 @@ export default function StudySession() {
               </Button>
             ) : (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {ratingButtons.map(({ rating, label, className }) => (
+                {ratingButtons.map(({ rating, label, cramHint, className }) => (
                   <button
                     key={rating}
                     type="button"
@@ -548,7 +679,7 @@ export default function StudySession() {
                     )}
                   >
                     <span className="text-xs font-medium opacity-80 tabular-nums">
-                      {previews?.[rating]}
+                      {isCramMode ? cramHint : previews?.[rating]}
                     </span>
                     <span className="text-sm">{label}</span>
                     {showKeyboardHints && (
