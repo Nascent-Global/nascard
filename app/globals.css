@@ -1,13 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "katex/dist/katex.min.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-ring: var(--ring);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -23,15 +24,10 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
   --color-destructive: var(--destructive);
+  --color-count-new: var(--count-new);
+  --color-count-learn: var(--count-learn);
+  --color-count-due: var(--count-due);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -41,91 +37,67 @@
 :root {
   --radius: 0.625rem;
 
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f6f7f9;
+  --foreground: #14171f;
 
   --card: #ffffff;
-  --card-foreground: #171717;
+  --card-foreground: #14171f;
 
   --popover: #ffffff;
-  --popover-foreground: #171717;
+  --popover-foreground: #14171f;
 
-  --primary: #353535;
-  --primary-foreground: #fafafa;
+  --primary: #1f2937;
+  --primary-foreground: #f9fafb;
 
-  --secondary: #f7f7f7;
-  --secondary-foreground: #353535;
+  --secondary: #eef0f4;
+  --secondary-foreground: #1f2937;
 
-  --muted: #f7f7f7;
-  --muted-foreground: #8c8c8c;
+  --muted: #eef0f4;
+  --muted-foreground: #64748b;
 
-  --accent: #f7f7f7;
-  --accent-foreground: #353535;
+  --accent: #e8ecf2;
+  --accent-foreground: #14171f;
 
-  --destructive: #f87171;
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: #a3a3a3;
+  --destructive: #dc2626;
+  --border: #dfe3ea;
+  --input: #d4dae3;
+  --ring: #64748b;
 
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-
-  --sidebar: #fafafa;
-  --sidebar-foreground: #171717;
-  --sidebar-primary: #353535;
-  --sidebar-primary-foreground: #fafafa;
-  --sidebar-accent: #f7f7f7;
-  --sidebar-accent-foreground: #353535;
-  --sidebar-border: #e5e5e5;
-  --sidebar-ring: #a3a3a3;
+  --count-new: #2563eb;
+  --count-learn: #d97706;
+  --count-due: #16a34a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+.dark {
+  --background: #0d1016;
+  --foreground: #e6eaf2;
 
-    --card: #1a1a1a;
-    --card-foreground: #ededed;
+  --card: #151923;
+  --card-foreground: #e6eaf2;
 
-    --popover: #1a1a1a;
-    --popover-foreground: #ededed;
+  --popover: #191e2a;
+  --popover-foreground: #e6eaf2;
 
-    --primary: #e5e5e5;
-    --primary-foreground: #1a1a1a;
+  --primary: #e6eaf2;
+  --primary-foreground: #11151d;
 
-    --secondary: #2a2a2a;
-    --secondary-foreground: #ededed;
+  --secondary: #1f2533;
+  --secondary-foreground: #e6eaf2;
 
-    --muted: #2a2a2a;
-    --muted-foreground: #a3a3a3;
+  --muted: #1c2230;
+  --muted-foreground: #94a3b8;
 
-    --accent: #2a2a2a;
-    --accent-foreground: #ededed;
+  --accent: #242b3b;
+  --accent-foreground: #f1f5f9;
 
-    --destructive: #ef4444;
-    --border: rgba(255, 255, 255, 0.1);
-    --input: rgba(255, 255, 255, 0.15);
-    --ring: #8c8c8c;
+  --destructive: #ef4444;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: #94a3b8;
 
-    --chart-1: oklch(0.488 0.243 264.376);
-    --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
-
-    --sidebar: #1a1a1a;
-    --sidebar-foreground: #ededed;
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: #ededed;
-    --sidebar-accent: #2a2a2a;
-    --sidebar-accent-foreground: #ededed;
-    --sidebar-border: rgba(255, 255, 255, 0.1);
-    --sidebar-ring: #8c8c8c;
-  }
+  --count-new: #60a5fa;
+  --count-learn: #fbbf24;
+  --count-due: #4ade80;
 }
 
 @layer base {
@@ -134,7 +106,176 @@
   }
 
   body {
-    @apply bg-background text-foreground;
-    font-family: var(--font-sans, Arial, Helvetica, sans-serif);
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
   }
+}
+
+/* Rendered Markdown inside flashcards & live preview */
+.markdown-body {
+  line-height: 1.65;
+  word-wrap: break-word;
+}
+
+.markdown-body > *:first-child {
+  margin-top: 0;
+}
+
+.markdown-body > *:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body h1 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin: 0.9rem 0 0.5rem;
+}
+
+.markdown-body h2 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin: 0.85rem 0 0.45rem;
+}
+
+.markdown-body h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0.75rem 0 0.4rem;
+}
+
+.markdown-body p {
+  margin: 0.55rem 0;
+}
+
+.markdown-body ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+
+.markdown-body ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+
+.markdown-body li {
+  margin: 0.2rem 0;
+}
+
+.markdown-body blockquote {
+  border-left: 3px solid var(--border);
+  padding: 0.25rem 0 0.25rem 0.9rem;
+  color: var(--muted-foreground);
+  margin: 0.65rem 0;
+}
+
+.markdown-body hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1rem 0;
+}
+
+.markdown-body a {
+  color: var(--count-new);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.markdown-body code:not(pre code) {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.88em;
+  font-family: var(--font-mono);
+}
+
+.markdown-body pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  margin: 0.7rem 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.markdown-body pre code {
+  font-family: var(--font-mono);
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.markdown-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75rem 0;
+  font-size: 0.92rem;
+}
+
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.7rem;
+  text-align: left;
+}
+
+.markdown-body th {
+  background: var(--muted);
+  font-weight: 600;
+}
+
+.markdown-body img {
+  max-width: 100%;
+  border-radius: 0.5rem;
+  margin: 0.5rem auto;
+}
+
+.markdown-body .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.4rem 0;
+}
+
+/* Lightweight syntax highlight token colors (GitHub-dark style) */
+.hljs-comment,
+.hljs-quote {
+  color: #8b949e;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst {
+  color: #ff7b72;
+}
+.hljs-string,
+.hljs-doctag,
+.hljs-regexp {
+  color: #a5d6ff;
+}
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-template-variable {
+  color: #79c0ff;
+}
+.hljs-title,
+.hljs-section,
+.hljs-function .hljs-title {
+  color: #d2a8ff;
+}
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-built_in {
+  color: #ffa657;
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-name {
+  color: #7ee787;
 }

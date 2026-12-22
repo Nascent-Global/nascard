@@ -1,10 +1,20 @@
 import type { Metadata } from "next";
 import MenuBar from "@/components/Menubar";
+import Options from "@/components/Options";
+import ThemeProvider from "@/components/ThemeProvider";
+import ProfilePicker from "@/components/ProfilePicker";
+import CardEditorDialog from "@/components/CardEditorDialog";
+import CreateDeckDialog from "@/components/CreateDeckDialog";
+import DeckSettingsDialog from "@/components/DeckSettingsDialog";
+import ImportExportDialog from "@/components/ImportExportDialog";
+import PreferencesDialog from "@/components/PreferencesDialog";
+import AboutDialog from "@/components/AboutDialog";
+import Toaster from "@/components/Toaster";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Nascard",
-  description: "Nascard - Flashcard app by Aether: Nascent",
+  title: "Nascard — Spaced Repetition Flashcards",
+  description: "Offline-first Anki-like flashcard app powered by IndexedDB, SM-2, Markdown, and KaTeX.",
 };
 
 export default function RootLayout({
@@ -13,10 +23,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="flex flex-col h-screen">
+    <html lang="en" suppressHydrationWarning>
+      <body className="flex min-h-screen flex-col bg-background text-foreground">
         <MenuBar />
-        {children}
+        <ThemeProvider>
+          <Options />
+          <main className="flex flex-1 flex-col">{children}</main>
+          <ProfilePicker />
+          <CardEditorDialog />
+          <CreateDeckDialog />
+          <DeckSettingsDialog />
+          <ImportExportDialog />
+          <PreferencesDialog />
+          <AboutDialog />
+          <Toaster />
+        </ThemeProvider>
       </body>
     </html>
   );
