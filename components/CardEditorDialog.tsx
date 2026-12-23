@@ -27,7 +27,7 @@ import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { cn } from "@/lib/utils";
 
-type NoteMode = "basic" | "basic-reverse" | "cloze";
+type NoteMode = "basic" | "basic-reverse" | "cloze" | "type";
 
 export default function CardEditorDialog() {
   const isOpen = useAppStore((s) => s.isCardDialogOpen);
@@ -75,7 +75,13 @@ export default function CardEditorDialog() {
 
     if (editingCardId && editingCard) {
       setDeckId(editingCard.deckId);
-      setNoteMode(editingCard.cardType === "cloze" ? "cloze" : "basic");
+      setNoteMode(
+        editingCard.cardType === "cloze"
+          ? "cloze"
+          : editingCard.cardType === "type"
+            ? "type"
+            : "basic"
+      );
       setQuestion(editingCard.question);
       setAnswer(editingCard.answer);
       setTags(editingCard.tags);
@@ -151,7 +157,8 @@ export default function CardEditorDialog() {
           tags: finalTags,
           isStarred,
           suspended,
-          cardType: noteMode === "cloze" ? "cloze" : "basic",
+          cardType:
+            noteMode === "cloze" ? "cloze" : noteMode === "type" ? "type" : "basic",
           clozeIndex:
             noteMode === "cloze"
               ? editingCard?.clozeIndex && clozeIndices.includes(editingCard.clozeIndex)
@@ -229,7 +236,7 @@ export default function CardEditorDialog() {
           answer,
           tags: finalTags,
           isStarred,
-          cardType: "basic",
+          cardType: noteMode === "type" ? "type" : "basic",
         });
         toast("Card added", "success");
         if (closeAfter) {
@@ -328,6 +335,7 @@ export default function CardEditorDialog() {
                     <SelectItem value="basic-reverse">Basic + Reverse</SelectItem>
                   )}
                   <SelectItem value="cloze">Cloze Deletion</SelectItem>
+                  <SelectItem value="type">Type-in-the-Answer</SelectItem>
                 </SelectContent>
               </Select>
             </div>

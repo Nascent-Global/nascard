@@ -8,6 +8,7 @@ import CreateDeckDialog from "@/components/CreateDeckDialog";
 import DeckSettingsDialog from "@/components/DeckSettingsDialog";
 import ShareDeckDialog from "@/components/ShareDeckDialog";
 import CramDialog from "@/components/CramDialog";
+import CommandPalette from "@/components/CommandPalette";
 import ImportExportDialog from "@/components/ImportExportDialog";
 import PreferencesDialog from "@/components/PreferencesDialog";
 import AboutDialog from "@/components/AboutDialog";
@@ -16,7 +17,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Nascard — Spaced Repetition Flashcards",
-  description: "Offline-first Anki-like flashcard app powered by IndexedDB, SM-2, Markdown, and KaTeX.",
+  description: "Offline-first Anki-like flashcard app powered by IndexedDB, SM-2, FSRS, Markdown, and KaTeX.",
   manifest: "/manifest.json",
   icons: {
     icon: "/icon.svg",
@@ -49,6 +50,7 @@ export default function RootLayout({
           <DeckSettingsDialog />
           <ShareDeckDialog />
           <CramDialog />
+          <CommandPalette />
           <ImportExportDialog />
           <PreferencesDialog />
           <AboutDialog />

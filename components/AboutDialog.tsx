@@ -10,8 +10,10 @@ import {
 import { useAppStore } from "@/store/appStore";
 
 const SHORTCUTS = [
-  ["Space / Enter", "Reveal card answer during study"],
+  ["Ctrl+K", "Open Command Palette"],
+  ["Space / Enter / Tap", "Reveal card answer during study"],
   ["1 / 2 / 3 / 4", "Rate Again / Hard / Good / Easy"],
+  ["Swipe ← / → / ↑", "Rate Again / Good / Easy (mobile)"],
   ["Ctrl+Z", "Undo last review in study session"],
   ["E", "Edit current card in study session"],
   ["*", "Toggle star on current card"],

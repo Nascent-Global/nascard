@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Zap } from "lucide-react";
+import { BookmarkPlus, Zap } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { db } from "@/lib/db/database";
+import { createCramPreset, db } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 
@@ -31,6 +31,7 @@ export default function CramDialog() {
   const isOpen = useAppStore((s) => s.isCramDialogOpen);
   const defaultDeckId = useAppStore((s) => s.cramDefaultDeckId);
   const closeDialog = useAppStore((s) => s.closeCramDialog);
+  const toast = useAppStore((s) => s.toast);
 
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
@@ -49,6 +50,7 @@ export default function CramDialog() {
   const [filter, setFilter] = useState<"all" | "new" | "lapsed" | "starred">("all");
   const [tag, setTag] = useState("all");
   const [limit, setLimit] = useState("25");
+  const [presetName, setPresetName] = useState("");
 
   useEffect(() => {
     if (isOpen) {
@@ -56,10 +58,41 @@ export default function CramDialog() {
       setFilter("all");
       setTag("all");
       setLimit("25");
+      setPresetName("");
     }
   }, [isOpen, defaultDeckId]);
 
   const tagsList = useMemo(() => allTags ?? [], [allTags]);
+
+  const handleSavePreset = async () => {
+    if (!profile) return;
+    const defaultLabel =
+      presetName.trim() ||
+      [
+        deckId === "all"
+          ? "All"
+          : decks.find((d) => d.id === deckId)?.title ?? "Deck",
+        filter !== "all" ? filter : null,
+        tag !== "all" ? `#${tag}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+    try {
+      await createCramPreset({
+        profileId: profile.id,
+        name: defaultLabel,
+        deckId,
+        filter,
+        tag,
+        limit: Math.max(1, Math.min(500, Number(limit) || 25)),
+      });
+      toast(`Saved filtered deck "${defaultLabel}"`, "success");
+      setPresetName("");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to save preset", "error");
+    }
+  };
 
   const handleStart = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +115,7 @@ export default function CramDialog() {
             <Zap className="size-4 text-amber-500" /> Custom Study / Cram
           </DialogTitle>
           <DialogDescription>
-            Practice cards outside your daily SM-2 schedule without changing their review intervals.
+            Practice cards outside your daily schedule without changing review intervals, or save as a filtered deck.
           </DialogDescription>
         </DialogHeader>
 
@@ -151,6 +184,29 @@ export default function CramDialog() {
               value={limit}
               onChange={(e) => setLimit(e.target.value)}
             />
+          </div>
+
+          <div className="flex items-end gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
+            <div className="flex flex-1 flex-col gap-1">
+              <Label htmlFor="cram-preset-name" className="text-xs">
+                Save to home screen (optional)
+              </Label>
+              <Input
+                id="cram-preset-name"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                placeholder="e.g. Exam Week: Lapsed"
+                className="h-8 bg-card"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleSavePreset()}
+            >
+              <BookmarkPlus className="size-3.5" /> Save
+            </Button>
           </div>
 
           <DialogFooter className="pt-2">

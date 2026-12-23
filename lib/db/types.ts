@@ -1,6 +1,10 @@
 export type CardState = "new" | "learning" | "review" | "relearning";
 
-export type CardType = "basic" | "cloze";
+export type CardType = "basic" | "cloze" | "type";
+
+export type SchedulerAlgorithm = "sm2" | "fsrs";
+
+export type LeechAction = "tag" | "suspend";
 
 /** 1 = Again, 2 = Hard, 3 = Good, 4 = Easy */
 export type Rating = 1 | 2 | 3 | 4;
@@ -11,6 +15,13 @@ export interface Profile {
   dailyNewLimit: number;
   dailyReviewLimit: number;
   dayRolloverHour: number;
+  /** Optional scheduling preferences (default FSRS v4.5; SM-2 available in Preferences) */
+  scheduler?: SchedulerAlgorithm;
+  desiredRetention?: number;
+  enableFuzz?: boolean;
+  burySiblings?: boolean;
+  leechThreshold?: number;
+  leechAction?: LeechAction;
   createdAt: number;
   updatedAt: number;
 }
@@ -45,6 +56,10 @@ export interface Card {
   interval: number;
   /** SM-2 ease factor (default 2.5, minimum 1.3) */
   easeFactor: number;
+  /** FSRS memory stability in days (optional; initialized on first FSRS review) */
+  stability?: number;
+  /** FSRS difficulty in [1, 10] (optional; initialized on first FSRS review) */
+  difficulty?: number;
   /** Total review count */
   reps: number;
   /** Total times forgotten from review state */
@@ -76,6 +91,17 @@ export interface MediaAsset {
   name?: string;
   mimeType: string;
   data: Blob;
+  createdAt: number;
+}
+
+export interface SavedCramPreset {
+  id: string;
+  profileId: string;
+  name: string;
+  deckId: string; // "all" or deck ID
+  filter: "all" | "new" | "lapsed" | "starred";
+  tag: string; // "all" or tag name
+  limit: number;
   createdAt: number;
 }
 

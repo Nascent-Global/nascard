@@ -114,8 +114,15 @@ describe("scheduleCard (SM-2)", () => {
   });
 
   it("formats preview intervals cleanly", () => {
-    const previews = previewIntervals(makeCard(), now);
-    expect(previews).toEqual({
+    const fsrsPreviews = previewIntervals(makeCard(), now);
+    expect(fsrsPreviews).toEqual({
+      1: "1m",
+      2: "6m",
+      3: "10m",
+      4: "14d",
+    });
+    const sm2Previews = previewIntervals(makeCard(), now, { scheduler: "sm2" });
+    expect(sm2Previews).toEqual({
       1: "1m",
       2: "6m",
       3: "10m",

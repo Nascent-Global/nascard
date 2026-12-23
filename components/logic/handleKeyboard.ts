@@ -52,6 +52,12 @@ export function useGlobalShortcuts() {
         return;
       }
 
+      if (isCtrl && !isShift && key === "k") {
+        e.preventDefault();
+        store.toggleCommandPalette();
+        return;
+      }
+
       if (isCtrl && !isShift && key === "i") {
         e.preventDefault();
         store.openImportExport("csv-import");
@@ -91,6 +97,7 @@ export function useGlobalShortcuts() {
       // Single-key shortcuts only when no dialog is open and not typing
       const anyDialogOpen =
         store.isCardDialogOpen ||
+        store.isCommandPaletteOpen ||
         store.isPreferencesOpen ||
         store.isImportExportOpen ||
         store.isAboutOpen ||

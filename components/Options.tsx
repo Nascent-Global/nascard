@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 export default function Options() {
   const pathname = usePathname();
   const openAddCard = useAppStore((s) => s.openAddCard);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const openProfileDialog = useProfileDialogStore((s) => s.openDialog);
   const activeProfile = useActiveProfile();
 
@@ -58,15 +59,26 @@ export default function Options() {
           </Link>
         </nav>
 
-        <button
-          type="button"
-          onClick={openProfileDialog}
-          title="Switch profile (Ctrl+Shift+P)"
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent cursor-pointer transition-colors"
-        >
-          <User className="size-3.5 text-muted-foreground" />
-          <span className="max-w-[100px] truncate">{activeProfile?.name ?? "Default"}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            title="Command Palette (Ctrl+K)"
+            className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer transition-colors"
+          >
+            <Search className="size-3" />
+            <kbd className="font-mono text-[10px]">Ctrl+K</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={openProfileDialog}
+            title="Switch profile (Ctrl+Shift+P)"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent cursor-pointer transition-colors"
+          >
+            <User className="size-3.5 text-muted-foreground" />
+            <span className="max-w-[100px] truncate">{activeProfile?.name ?? "Default"}</span>
+          </button>
+        </div>
       </div>
     </header>
   );
