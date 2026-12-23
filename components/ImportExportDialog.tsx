@@ -32,6 +32,11 @@ import { formatBackupFilename, parseBackupJson } from "@/lib/io/backup";
 import { parseSharedDeckJson } from "@/lib/io/shareDeck";
 import { parseApkgFile } from "@/lib/io/apkg";
 import {
+  downloadBlobFile,
+  exportDeckToApkg,
+  formatApkgFilename,
+} from "@/lib/io/apkgExport";
+import {
   downloadTextFile,
   mapRowsToCards,
   parseDelimited,
@@ -702,6 +707,39 @@ export default function ImportExportDialog() {
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => void handleExportCsv("\t")}>
                   <Download className="size-4" /> Export TSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    if (!profile) return;
+                    const targetDecks =
+                      exportDeckId === "all"
+                        ? decks
+                        : decks.filter((d) => d.id === exportDeckId);
+                    const cards =
+                      exportDeckId === "all"
+                        ? await db.cards.where("profileId").equals(profile.id).toArray()
+                        : await db.cards.where("deckId").equals(exportDeckId).toArray();
+                    if (cards.length === 0) {
+                      toast("No cards to export", "error");
+                      return;
+                    }
+                    try {
+                      toast("Building .apkg package…", "info");
+                      const blob = await exportDeckToApkg(targetDecks, cards);
+                      const label =
+                        exportDeckId === "all"
+                          ? profile.name
+                          : targetDecks[0]?.title ?? "deck";
+                      downloadBlobFile(formatApkgFilename(label), blob);
+                      toast(`Exported ${cards.length} cards to .apkg`, "success");
+                    } catch (err) {
+                      toast(err instanceof Error ? err.message : "Export failed", "error");
+                    }
+                  }}
+                >
+                  <Download className="size-4" /> Export Anki (.apkg)
                 </Button>
               </div>
             </div>

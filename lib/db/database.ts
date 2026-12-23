@@ -344,12 +344,16 @@ export async function createCard(params: {
   cardType?: CardType;
   clozeIndex?: number;
   noteGroupId?: string;
+  occlusion?: Card["occlusion"];
+  audioMediaId?: string;
 }): Promise<Card> {
   const question = params.question.trim();
   const answer = params.answer.trim();
   const cardType = params.cardType ?? "basic";
   if (!question) throw new Error("Front content is required");
-  if (cardType === "basic" && !answer) throw new Error("Back content is required");
+  if ((cardType === "basic" || cardType === "type") && !answer) {
+    throw new Error("Back content is required");
+  }
 
   const now = Date.now();
   const card: Card = {
@@ -364,6 +368,8 @@ export async function createCard(params: {
     cardType,
     clozeIndex: params.clozeIndex,
     noteGroupId: params.noteGroupId,
+    occlusion: params.occlusion,
+    audioMediaId: params.audioMediaId,
     ...createInitialCardFields(now),
     createdAt: now,
     updatedAt: now,
@@ -385,6 +391,8 @@ export async function updateCard(
       | "suspended"
       | "cardType"
       | "clozeIndex"
+      | "occlusion"
+      | "audioMediaId"
     >
   >
 ): Promise<void> {

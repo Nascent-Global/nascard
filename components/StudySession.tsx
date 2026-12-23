@@ -14,11 +14,14 @@ import {
   Search,
   Star,
   Undo2,
+  Volume2,
   Zap,
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import MarkdownContent from "./MarkdownContent";
+import OcclusionCardView from "./OcclusionCardView";
+import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
 import { db, recordReview, undoReview, updateCard } from "@/lib/db/database";
 import type { Card, Rating } from "@/lib/db/types";
 import {
@@ -30,6 +33,7 @@ import {
 import { renderClozeText } from "@/lib/srs/cloze";
 import { diffTypedAnswer } from "@/lib/srs/diff";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
+import { isTtsSupported, speakText, stopSpeaking } from "@/lib/media/tts";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { isTypingTarget } from "./logic/handleKeyboard";
@@ -369,10 +373,22 @@ export default function StudySession() {
       if (e.key.toLowerCase() === "s") {
         e.preventDefault();
         void handleSuspend();
+        return;
+      }
+
+      if (e.key.toLowerCase() === "v" && isTtsSupported()) {
+        e.preventDefault();
+        const textToRead = revealed
+          ? activeCard.answer || activeCard.question
+          : activeCard.question;
+        speakText(textToRead);
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      stopSpeaking();
+    };
   }, [
     anyDialogOpen,
     activeCard,
@@ -680,6 +696,11 @@ export default function StudySession() {
                     type-in
                   </span>
                 )}
+                {activeCard.cardType === "occlusion" && (
+                  <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-700 dark:text-rose-300">
+                    occlusion
+                  </span>
+                )}
                 {activeCard.tags.slice(0, 4).map((t) => (
                   <span key={t} className="rounded bg-secondary px-1.5 py-0.5">
                     #{t}
@@ -687,6 +708,22 @@ export default function StudySession() {
                 ))}
               </div>
               <div className="flex items-center gap-1">
+                {isTtsSupported() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speakText(
+                        revealed
+                          ? activeCard.answer || activeCard.question
+                          : activeCard.question
+                      )
+                    }
+                    title="Read aloud (V)"
+                    className="rounded p-1.5 hover:bg-accent hover:text-foreground cursor-pointer"
+                  >
+                    <Volume2 className="size-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleToggleStar()}
@@ -740,6 +777,16 @@ export default function StudySession() {
               <div className="text-center text-lg sm:text-xl">
                 <MarkdownContent content={revealed && isCloze ? backMainContent : frontContent} />
               </div>
+
+              {activeCard.audioMediaId && (
+                <AudioAttachmentPlayer mediaId={activeCard.audioMediaId} />
+              )}
+
+              {activeCard.cardType === "occlusion" && activeCard.occlusion && (
+                <div className="flex justify-center">
+                  <OcclusionCardView occlusion={activeCard.occlusion} revealed={revealed} />
+                </div>
+              )}
 
               {/* Type-in-the-answer input before reveal */}
               {activeCard.cardType === "type" && !revealed && (

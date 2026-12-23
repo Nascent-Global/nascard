@@ -22,6 +22,12 @@ import {
 import { useAppStore, type ThemeMode } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { resetAllData, updateProfileSettings } from "@/lib/db/database";
+import {
+  cleanupOrphanedMedia,
+  formatBytes,
+  inspectMediaStorage,
+  type MediaGcReport,
+} from "@/lib/db/mediaGc";
 import type { LeechAction, SchedulerAlgorithm } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +56,8 @@ export default function PreferencesDialog() {
   const [burySiblings, setBurySiblings] = useState(true);
   const [leechThreshold, setLeechThreshold] = useState("8");
   const [leechAction, setLeechAction] = useState<LeechAction>("tag");
+  const [mediaReport, setMediaReport] = useState<MediaGcReport | null>(null);
+  const [cleaningMedia, setCleaningMedia] = useState(false);
 
   useEffect(() => {
     if (isOpen && profile) {
@@ -62,8 +70,25 @@ export default function PreferencesDialog() {
       setBurySiblings(profile.burySiblings ?? true);
       setLeechThreshold(String(profile.leechThreshold ?? 8));
       setLeechAction(profile.leechAction ?? "tag");
+      void inspectMediaStorage().then(setMediaReport);
     }
   }, [isOpen, profile]);
+
+  const handleCleanupMedia = async () => {
+    setCleaningMedia(true);
+    try {
+      const res = await cleanupOrphanedMedia();
+      toast(
+        res.deletedCount > 0
+          ? `Removed ${res.deletedCount} orphaned file(s) (${formatBytes(res.freedBytes)} freed)`
+          : "No orphaned media files found",
+        "success"
+      );
+      setMediaReport(await inspectMediaStorage());
+    } finally {
+      setCleaningMedia(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,6 +309,32 @@ export default function PreferencesDialog() {
               </Button>
             </div>
           </div>
+
+          {/* Media Garbage Collection */}
+          {mediaReport && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+              <div>
+                <div className="font-semibold text-foreground">
+                  Media Storage ({mediaReport.totalAssets} file{mediaReport.totalAssets === 1 ? "" : "s"} ·{" "}
+                  {formatBytes(mediaReport.totalBytes)})
+                </div>
+                <div className="text-muted-foreground">
+                  {mediaReport.orphanAssets > 0
+                    ? `${mediaReport.orphanAssets} orphaned (${formatBytes(mediaReport.orphanBytes)}) ready to clean`
+                    : "All stored images/audio are actively referenced."}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={cleaningMedia || mediaReport.orphanAssets === 0}
+                onClick={() => void handleCleanupMedia()}
+              >
+                {cleaningMedia ? "Cleaning…" : "Clean Up"}
+              </Button>
+            </div>
+          )}
 
           <div className="flex items-center justify-between border-t border-border pt-3">
             <Button

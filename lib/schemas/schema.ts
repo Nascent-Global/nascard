@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const CardStateSchema = z.enum(["new", "learning", "review", "relearning"]);
-export const CardTypeSchema = z.enum(["basic", "cloze", "type"]);
+export const CardTypeSchema = z.enum(["basic", "cloze", "type", "occlusion"]);
 export const SchedulerAlgorithmSchema = z.enum(["sm2", "fsrs"]);
 export const LeechActionSchema = z.enum(["tag", "suspend"]);
 export const RatingSchema = z.union([
@@ -10,6 +10,22 @@ export const RatingSchema = z.union([
   z.literal(3),
   z.literal(4),
 ]);
+
+export const OcclusionBoxSchema = z.object({
+  id: z.string().min(1),
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  w: z.number().min(0.1).max(100),
+  h: z.number().min(0.1).max(100),
+  label: z.string().optional(),
+});
+
+export const OcclusionDataSchema = z.object({
+  mediaId: z.string().min(1),
+  boxes: z.array(OcclusionBoxSchema),
+  activeBoxId: z.string().min(1),
+  hideMode: z.enum(["one", "all"]),
+});
 
 export const ProfileInputSchema = z.object({
   name: z.string().trim().min(1, "Profile name is required").max(60),
@@ -42,6 +58,8 @@ export const CardInputSchema = z.object({
   suspended: z.boolean().default(false),
   cardType: CardTypeSchema.default("basic"),
   clozeIndex: z.number().int().min(1).optional(),
+  occlusion: OcclusionDataSchema.optional(),
+  audioMediaId: z.string().optional(),
 });
 
 export const ProfileRecordSchema = z.object({
@@ -83,6 +101,8 @@ export const CardRecordSchema = z.object({
   cardType: CardTypeSchema.optional(),
   clozeIndex: z.number().int().min(1).optional(),
   noteGroupId: z.string().optional(),
+  occlusion: OcclusionDataSchema.optional(),
+  audioMediaId: z.string().optional(),
   state: CardStateSchema,
   due: z.number(),
   interval: z.number().min(0),

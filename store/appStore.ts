@@ -54,6 +54,11 @@ interface AppState {
   setCommandPaletteOpen: (open: boolean) => void;
   toggleCommandPalette: () => void;
 
+  isOcclusionOpen: boolean;
+  occlusionDefaultDeckId: string | null;
+  openOcclusionDialog: (deckId?: string | null) => void;
+  closeOcclusionDialog: () => void;
+
   isPreferencesOpen: boolean;
   setPreferencesOpen: (open: boolean) => void;
 
@@ -134,6 +139,13 @@ export const useAppStore = create<AppState>()(
       setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
       toggleCommandPalette: () =>
         set((s) => ({ isCommandPaletteOpen: !s.isCommandPaletteOpen })),
+
+      isOcclusionOpen: false,
+      occlusionDefaultDeckId: null,
+      openOcclusionDialog: (deckId = null) =>
+        set({ isOcclusionOpen: true, occlusionDefaultDeckId: deckId }),
+      closeOcclusionDialog: () =>
+        set({ isOcclusionOpen: false, occlusionDefaultDeckId: null }),
 
       isPreferencesOpen: false,
       setPreferencesOpen: (open) => set({ isPreferencesOpen: open }),
