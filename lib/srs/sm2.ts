@@ -268,7 +268,7 @@ export function scheduleCardWithOptions(
   options: ScheduleOptions = {},
   now = Date.now()
 ): ScheduleResult {
-  const scheduler = options.scheduler ?? "sm2";
+  const scheduler = options.scheduler ?? "fsrs";
   const base: ScheduleResult =
     scheduler === "fsrs"
       ? {

@@ -59,6 +59,12 @@ export const DEFAULT_PROFILE_LIMITS = {
   dailyNewLimit: 20,
   dailyReviewLimit: 200,
   dayRolloverHour: 4,
+  scheduler: "fsrs" as const,
+  desiredRetention: 0.9,
+  enableFuzz: true,
+  burySiblings: true,
+  leechThreshold: 8,
+  leechAction: "tag" as const,
 } as const;
 
 let bootstrapPromise: Promise<Profile> | null = null;

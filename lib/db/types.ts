@@ -15,7 +15,7 @@ export interface Profile {
   dailyNewLimit: number;
   dailyReviewLimit: number;
   dayRolloverHour: number;
-  /** Optional scheduling preferences (default SM-2 for backward compat) */
+  /** Optional scheduling preferences (default FSRS v4.5; SM-2 available in Preferences) */
   scheduler?: SchedulerAlgorithm;
   desiredRetention?: number;
   enableFuzz?: boolean;

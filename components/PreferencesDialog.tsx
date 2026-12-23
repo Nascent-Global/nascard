@@ -44,7 +44,7 @@ export default function PreferencesDialog() {
   const [dailyNew, setDailyNew] = useState("20");
   const [dailyReview, setDailyReview] = useState("200");
   const [rolloverHour, setRolloverHour] = useState("4");
-  const [scheduler, setScheduler] = useState<SchedulerAlgorithm>("sm2");
+  const [scheduler, setScheduler] = useState<SchedulerAlgorithm>("fsrs");
   const [desiredRetention, setDesiredRetention] = useState("90");
   const [enableFuzz, setEnableFuzz] = useState(true);
   const [burySiblings, setBurySiblings] = useState(true);
@@ -56,7 +56,7 @@ export default function PreferencesDialog() {
       setDailyNew(String(profile.dailyNewLimit));
       setDailyReview(String(profile.dailyReviewLimit));
       setRolloverHour(String(profile.dayRolloverHour));
-      setScheduler(profile.scheduler ?? "sm2");
+      setScheduler(profile.scheduler ?? "fsrs");
       setDesiredRetention(String(Math.round((profile.desiredRetention ?? 0.9) * 100)));
       setEnableFuzz(profile.enableFuzz ?? true);
       setBurySiblings(profile.burySiblings ?? true);

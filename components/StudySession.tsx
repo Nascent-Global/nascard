@@ -82,7 +82,7 @@ export default function StudySession() {
 
   const scheduleOptions = useMemo(
     () => ({
-      scheduler: profile?.scheduler ?? "sm2",
+      scheduler: profile?.scheduler ?? "fsrs",
       desiredRetention: profile?.desiredRetention ?? 0.9,
       enableFuzz: profile?.enableFuzz ?? true,
       leechThreshold: profile?.leechThreshold ?? 8,
