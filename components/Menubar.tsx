@@ -22,6 +22,7 @@ export default function MenuBar() {
   const router = useRouter();
   const openProfileDialog = useProfileDialogStore((s) => s.openDialog);
   const openAddCard = useAppStore((s) => s.openAddCard);
+  const openOcclusionDialog = useAppStore((s) => s.openOcclusionDialog);
   const openCramDialog = useAppStore((s) => s.openCramDialog);
   const openImportExport = useAppStore((s) => s.openImportExport);
   const setPreferencesOpen = useAppStore((s) => s.setPreferencesOpen);
@@ -94,8 +95,14 @@ export default function MenuBar() {
           <MenubarItem onClick={() => openAddCard()}>
             Add Card <MenubarShortcut>A</MenubarShortcut>
           </MenubarItem>
+          <MenubarItem onClick={() => openOcclusionDialog()}>
+            Image Occlusion
+          </MenubarItem>
           <MenubarItem onClick={() => openCramDialog()}>
             Custom Study / Cram
+          </MenubarItem>
+          <MenubarItem onClick={() => router.push("/quiz")}>
+            Quiz Mode (Multiple Choice)
           </MenubarItem>
           <MenubarItem onClick={() => router.push("/browse")}>
             Card Browser

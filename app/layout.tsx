@@ -9,6 +9,7 @@ import DeckSettingsDialog from "@/components/DeckSettingsDialog";
 import ShareDeckDialog from "@/components/ShareDeckDialog";
 import CramDialog from "@/components/CramDialog";
 import CommandPalette from "@/components/CommandPalette";
+import ImageOcclusionDialog from "@/components/ImageOcclusionDialog";
 import ImportExportDialog from "@/components/ImportExportDialog";
 import PreferencesDialog from "@/components/PreferencesDialog";
 import AboutDialog from "@/components/AboutDialog";
@@ -51,6 +52,7 @@ export default function RootLayout({
           <ShareDeckDialog />
           <CramDialog />
           <CommandPalette />
+          <ImageOcclusionDialog />
           <ImportExportDialog />
           <PreferencesDialog />
           <AboutDialog />

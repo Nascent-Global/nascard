@@ -1,6 +1,6 @@
 export type CardState = "new" | "learning" | "review" | "relearning";
 
-export type CardType = "basic" | "cloze" | "type";
+export type CardType = "basic" | "cloze" | "type" | "occlusion";
 
 export type SchedulerAlgorithm = "sm2" | "fsrs";
 
@@ -8,6 +8,24 @@ export type LeechAction = "tag" | "suspend";
 
 /** 1 = Again, 2 = Hard, 3 = Good, 4 = Easy */
 export type Rating = 1 | 2 | 3 | 4;
+
+export interface OcclusionBox {
+  id: string;
+  /** Percentage coordinates (0–100) relative to image dimensions */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+}
+
+export interface OcclusionData {
+  mediaId: string;
+  boxes: OcclusionBox[];
+  activeBoxId: string;
+  /** "one" hides only the active box; "all" hides every box while highlighting the active one */
+  hideMode: "one" | "all";
+}
 
 export interface Profile {
   id: string;
@@ -49,6 +67,10 @@ export interface Card {
   cardType?: CardType;
   clozeIndex?: number;
   noteGroupId?: string;
+  /** Optional image occlusion definition when cardType === "occlusion" */
+  occlusion?: OcclusionData;
+  /** Optional attached audio blob ID stored in db.media */
+  audioMediaId?: string;
   state: CardState;
   /** Epoch milliseconds when the card is next due (for new cards, creation order) */
   due: number;

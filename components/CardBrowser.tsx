@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Ban,
   CheckCircle,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
   Star,
   Trash2,
+  Volume2,
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -21,6 +23,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./ui/select";
+import MarkdownContent from "./MarkdownContent";
+import OcclusionCardView from "./OcclusionCardView";
+import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
 import {
   db,
   deleteCards,
@@ -30,7 +35,9 @@ import {
   updateCard,
 } from "@/lib/db/database";
 import { formatDueRelative, formatIntervalDays } from "@/lib/srs/sm2";
-import { stripClozeSyntax } from "@/lib/srs/cloze";
+import { renderClozeText, stripClozeSyntax } from "@/lib/srs/cloze";
+import { isTtsSupported, speakText } from "@/lib/media/tts";
+import { isTypingTarget } from "./logic/handleKeyboard";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { cn } from "@/lib/utils";
@@ -55,7 +62,11 @@ export default function CardBrowser() {
   const decks = useProfileDecks(profile?.id);
   const openAddCard = useAppStore((s) => s.openAddCard);
   const openEditCard = useAppStore((s) => s.openEditCard);
+  const isCardDialogOpen = useAppStore((s) => s.isCardDialogOpen);
+  const isCommandPaletteOpen = useAppStore((s) => s.isCommandPaletteOpen);
   const toast = useAppStore((s) => s.toast);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [query, setQuery] = useState("");
   const [deckFilter, setDeckFilter] = useState(initialDeckId);
@@ -64,6 +75,7 @@ export default function CardBrowser() {
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const [moveTargetId, setMoveTargetId] = useState("");
 
   useEffect(() => {
@@ -118,6 +130,73 @@ export default function CardBrowser() {
     });
     return list;
   }, [cards, deckFilter, stateFilter, tagFilter, query, sortField, sortAsc]);
+
+  // Keep focused card pointing to a visible row
+  useEffect(() => {
+    if (filteredCards.length === 0) {
+      setFocusedId(null);
+      return;
+    }
+    if (!focusedId || !filteredCards.some((c) => c.id === focusedId)) {
+      setFocusedId(filteredCards[0].id);
+    }
+  }, [filteredCards, focusedId]);
+
+  const focusedCard = useMemo(
+    () => filteredCards.find((c) => c.id === focusedId) ?? null,
+    [filteredCards, focusedId]
+  );
+
+  // Keyboard-driven browser navigation (j/k/ArrowUp/ArrowDown, Enter/e edit, s suspend, * star, / search)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isCardDialogOpen || isCommandPaletteOpen || isTypingTarget(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (filteredCards.length === 0) return;
+
+      const idx = Math.max(
+        0,
+        filteredCards.findIndex((c) => c.id === focusedId)
+      );
+
+      if (e.key === "j" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const next = filteredCards[Math.min(filteredCards.length - 1, idx + 1)];
+        if (next) setFocusedId(next.id);
+      } else if (e.key === "k" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const prev = filteredCards[Math.max(0, idx - 1)];
+        if (prev) setFocusedId(prev.id);
+      } else if ((e.key === "Enter" || e.key.toLowerCase() === "e") && focusedCard) {
+        e.preventDefault();
+        openEditCard(focusedCard.id);
+      } else if (e.key.toLowerCase() === "s" && focusedCard) {
+        e.preventDefault();
+        void updateCard(focusedCard.id, { suspended: !focusedCard.suspended });
+        toast(focusedCard.suspended ? "Unsuspended card" : "Suspended card", "info");
+      } else if (e.key === "*" && focusedCard) {
+        e.preventDefault();
+        void updateCard(focusedCard.id, { isStarred: !focusedCard.isStarred });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    isCardDialogOpen,
+    isCommandPaletteOpen,
+    filteredCards,
+    focusedId,
+    focusedCard,
+    openEditCard,
+    toast,
+  ]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -184,12 +263,19 @@ export default function CardBrowser() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6">
+    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold">Card Browser</h1>
           <p className="text-xs text-muted-foreground">
-            {filteredCards.length} of {(cards ?? []).length} cards shown
+            {filteredCards.length} of {(cards ?? []).length} cards shown ·{" "}
+            <span className="hidden sm:inline">
+              <kbd className="rounded border border-border px-1 font-mono">j</kbd>/
+              <kbd className="rounded border border-border px-1 font-mono">k</kbd> move ·{" "}
+              <kbd className="rounded border border-border px-1 font-mono">Enter</kbd> edit ·{" "}
+              <kbd className="rounded border border-border px-1 font-mono">s</kbd> suspend ·{" "}
+              <kbd className="rounded border border-border px-1 font-mono">/</kbd> search
+            </span>
           </p>
         </div>
         <Button
@@ -205,9 +291,10 @@ export default function CardBrowser() {
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
           <Input
+            ref={searchInputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search front, back, or tag…"
+            placeholder="Search front, back, or tag… (/)"
             className="pl-8"
           />
         </div>
@@ -302,142 +389,229 @@ export default function CardBrowser() {
         </div>
       )}
 
-      {/* Table */}
-      <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-            <tr>
-              <th className="w-10 px-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={allVisibleSelected}
-                  onChange={toggleSelectAll}
-                  aria-label="Select all cards"
-                />
-              </th>
-              <th className="w-8 px-1 py-2.5" />
-              <th className="px-3 py-2.5">Front</th>
-              <th className="px-3 py-2.5">Deck</th>
-              <th className="px-3 py-2.5">State</th>
-              <th
-                className="cursor-pointer px-3 py-2.5 hover:text-foreground"
-                onClick={() => toggleSort("due")}
-              >
-                Due {sortField === "due" ? (sortAsc ? "↑" : "↓") : ""}
-              </th>
-              <th
-                className="cursor-pointer px-3 py-2.5 hover:text-foreground"
-                onClick={() => toggleSort("interval")}
-              >
-                Interval {sortField === "interval" ? (sortAsc ? "↑" : "↓") : ""}
-              </th>
-              <th
-                className="cursor-pointer px-3 py-2.5 hover:text-foreground"
-                onClick={() => toggleSort("easeFactor")}
-              >
-                Ease {sortField === "easeFactor" ? (sortAsc ? "↑" : "↓") : ""}
-              </th>
-              <th
-                className="cursor-pointer px-3 py-2.5 hover:text-foreground"
-                onClick={() => toggleSort("lapses")}
-              >
-                Lapses {sortField === "lapses" ? (sortAsc ? "↑" : "↓") : ""}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredCards.length === 0 ? (
+      {/* Split Layout: Table + Live Side Preview */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs lg:col-span-2">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
-                <td colSpan={9} className="px-4 py-12 text-center text-sm text-muted-foreground">
-                  No cards match your filters.
-                </td>
-              </tr>
-            ) : (
-              filteredCards.map((card) => (
-                <tr
-                  key={card.id}
-                  className={cn(
-                    "border-b border-border last:border-0 hover:bg-muted/40 transition-colors",
-                    card.suspended && "opacity-60"
-                  )}
+                <th className="w-9 px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all cards"
+                  />
+                </th>
+                <th className="w-7 px-1 py-2.5" />
+                <th className="px-3 py-2.5">Front</th>
+                <th className="px-3 py-2.5">Deck</th>
+                <th className="px-3 py-2.5">State</th>
+                <th
+                  className="cursor-pointer px-3 py-2.5 hover:text-foreground"
+                  onClick={() => toggleSort("due")}
                 >
-                  <td className="px-3 py-2.5">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(card.id)}
-                      onChange={() => toggleRow(card.id)}
-                      aria-label={`Select card ${stripMarkdownPreview(card.question)}`}
-                    />
-                  </td>
-                  <td className="px-1 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => void updateCard(card.id, { isStarred: !card.isStarred })}
-                      className={cn(
-                        "cursor-pointer text-muted-foreground/40 hover:text-amber-500",
-                        card.isStarred && "text-amber-500"
-                      )}
-                      aria-label="Toggle star"
-                    >
-                      <Star className={cn("size-3.5", card.isStarred && "fill-current")} />
-                    </button>
-                  </td>
-                  <td
-                    onClick={() => openEditCard(card.id)}
-                    className="max-w-[300px] cursor-pointer px-3 py-2.5"
-                  >
-                    <div className="truncate font-medium text-foreground">
-                      {stripMarkdownPreview(card.question)}
-                    </div>
-                    {card.tags.length > 0 && (
-                      <div className="mt-0.5 flex flex-wrap gap-1">
-                        {card.tags.slice(0, 3).map((t) => (
-                          <span
-                            key={t}
-                            className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                          >
-                            #{t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-xs text-muted-foreground">
-                    {deckNameMap.get(card.deckId) ?? "—"}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <span
-                      className={cn(
-                        "rounded px-1.5 py-0.5 text-[11px] font-medium capitalize",
-                        card.suspended
-                          ? "bg-muted text-muted-foreground"
-                          : card.state === "new"
-                            ? "bg-blue-500/15 text-count-new"
-                            : card.state === "review"
-                              ? "bg-emerald-500/15 text-count-due"
-                              : "bg-amber-500/15 text-count-learn"
-                      )}
-                    >
-                      {card.suspended ? "suspended" : card.state}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">
-                    {formatDueRelative(card)}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
-                    {formatIntervalDays(card.interval)}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
-                    {Math.round(card.easeFactor * 100)}%
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
-                    {card.lapses}
+                  Due {sortField === "due" ? (sortAsc ? "↑" : "↓") : ""}
+                </th>
+                <th
+                  className="cursor-pointer px-3 py-2.5 hover:text-foreground"
+                  onClick={() => toggleSort("interval")}
+                >
+                  Interval {sortField === "interval" ? (sortAsc ? "↑" : "↓") : ""}
+                </th>
+                <th
+                  className="cursor-pointer px-3 py-2.5 hover:text-foreground"
+                  onClick={() => toggleSort("lapses")}
+                >
+                  Lapses {sortField === "lapses" ? (sortAsc ? "↑" : "↓") : ""}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredCards.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-muted-foreground">
+                    No cards match your filters.
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                filteredCards.map((card) => {
+                  const isFocused = focusedId === card.id;
+                  return (
+                    <tr
+                      key={card.id}
+                      onClick={() => setFocusedId(card.id)}
+                      onDoubleClick={() => openEditCard(card.id)}
+                      className={cn(
+                        "cursor-pointer border-b border-border last:border-0 transition-colors",
+                        isFocused ? "bg-accent/70" : "hover:bg-muted/40",
+                        card.suspended && "opacity-60"
+                      )}
+                    >
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(card.id)}
+                          onChange={() => toggleRow(card.id)}
+                          aria-label={`Select card ${stripMarkdownPreview(card.question)}`}
+                        />
+                      </td>
+                      <td className="px-1 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => void updateCard(card.id, { isStarred: !card.isStarred })}
+                          className={cn(
+                            "cursor-pointer text-muted-foreground/40 hover:text-amber-500",
+                            card.isStarred && "text-amber-500"
+                          )}
+                          aria-label="Toggle star"
+                        >
+                          <Star className={cn("size-3.5", card.isStarred && "fill-current")} />
+                        </button>
+                      </td>
+                      <td className="max-w-[260px] px-3 py-2.5">
+                        <div className="truncate font-medium text-foreground">
+                          {stripMarkdownPreview(card.question)}
+                        </div>
+                        {card.tags.length > 0 && (
+                          <div className="mt-0.5 flex flex-wrap gap-1">
+                            {card.tags.slice(0, 3).map((t) => (
+                              <span
+                                key={t}
+                                className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                              >
+                                #{t}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                        {deckNameMap.get(card.deckId) ?? "—"}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span
+                          className={cn(
+                            "rounded px-1.5 py-0.5 text-[11px] font-medium capitalize",
+                            card.suspended
+                              ? "bg-muted text-muted-foreground"
+                              : card.state === "new"
+                                ? "bg-blue-500/15 text-count-new"
+                                : card.state === "review"
+                                  ? "bg-emerald-500/15 text-count-due"
+                                  : "bg-amber-500/15 text-count-learn"
+                          )}
+                        >
+                          {card.suspended ? "suspended" : card.state}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">
+                        {formatDueRelative(card)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
+                        {formatIntervalDays(card.interval)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
+                        {card.lapses}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Side-pane Live Preview */}
+        <aside className="hidden lg:flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs h-fit sticky top-4">
+          {!focusedCard ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              Select a card to preview it here.
+            </p>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="rounded bg-muted px-1.5 py-0.5 font-medium capitalize">
+                    {focusedCard.cardType ?? "basic"}
+                  </span>
+                  <span className="text-muted-foreground truncate max-w-[140px]">
+                    {deckNameMap.get(focusedCard.deckId) ?? ""}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {isTtsSupported() && (
+                    <button
+                      type="button"
+                      onClick={() => speakText(focusedCard.question)}
+                      title="Read aloud"
+                      className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                    >
+                      <Volume2 className="size-3.5" />
+                    </button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => openEditCard(focusedCard.id)}
+                  >
+                    <Pencil className="size-3" /> Edit
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 text-sm">
+                <div>
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Front
+                  </div>
+                  <MarkdownContent
+                    content={
+                      focusedCard.cardType === "cloze"
+                        ? renderClozeText(focusedCard.question, focusedCard.clozeIndex ?? 1, "front")
+                        : focusedCard.question
+                    }
+                  />
+                </div>
+
+                {focusedCard.audioMediaId && (
+                  <AudioAttachmentPlayer mediaId={focusedCard.audioMediaId} />
+                )}
+
+                {focusedCard.cardType === "occlusion" && focusedCard.occlusion && (
+                  <OcclusionCardView occlusion={focusedCard.occlusion} revealed={true} />
+                )}
+
+                <div className="border-t border-border pt-3">
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Back
+                  </div>
+                  <MarkdownContent
+                    content={
+                      focusedCard.cardType === "cloze"
+                        ? renderClozeText(focusedCard.question, focusedCard.clozeIndex ?? 1, "back")
+                        : focusedCard.answer
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-xs text-muted-foreground tabular-nums">
+                <div>Due: <strong className="text-foreground">{formatDueRelative(focusedCard)}</strong></div>
+                <div>Interval: <strong className="text-foreground">{formatIntervalDays(focusedCard.interval)}</strong></div>
+                <div>Ease: <strong className="text-foreground">{Math.round(focusedCard.easeFactor * 100)}%</strong></div>
+                <div>Lapses: <strong className="text-foreground">{focusedCard.lapses}</strong></div>
+                {focusedCard.stability !== undefined && (
+                  <div>Stability: <strong className="text-foreground">{focusedCard.stability}d</strong></div>
+                )}
+                {focusedCard.difficulty !== undefined && (
+                  <div>Difficulty: <strong className="text-foreground">{focusedCard.difficulty}/10</strong></div>
+                )}
+              </div>
+            </>
+          )}
+        </aside>
       </div>
     </div>
   );

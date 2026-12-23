@@ -9,6 +9,11 @@ import { db, deleteDeck, resetDeckProgress, seedSampleDeck } from "@/lib/db/data
 import { computeDeckCounts, getStudyDayStart } from "@/lib/srs/sm2";
 import { buildDeckTree, flattenDeckTree } from "@/lib/srs/deckTree";
 import { downloadTextFile, serializeCardsToCsv } from "@/lib/io/csv";
+import {
+  downloadBlobFile,
+  exportDeckToApkg,
+  formatApkgFilename,
+} from "@/lib/io/apkgExport";
 import { useAppStore } from "@/store/appStore";
 import { useDeckStore } from "@/store/createDeckStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
@@ -16,6 +21,7 @@ import { useActiveProfile } from "./logic/useActiveProfile";
 export default function DeckList() {
   const profile = useActiveProfile();
   const openAddCard = useAppStore((s) => s.openAddCard);
+  const openOcclusionDialog = useAppStore((s) => s.openOcclusionDialog);
   const openDeckSettings = useAppStore((s) => s.openDeckSettings);
   const openShareDeck = useAppStore((s) => s.openShareDeck);
   const openCramDialog = useAppStore((s) => s.openCramDialog);
@@ -117,9 +123,26 @@ export default function DeckList() {
               onToggleCollapse={() => toggleDeckCollapsed(node.path)}
               counts={node.rolledCounts}
               onAddCard={() => deck && openAddCard(deck.id)}
+              onOcclusion={() => deck && openOcclusionDialog(deck.id)}
               onSettings={() => deck && openDeckSettings(deck.id)}
               onShare={() => deck && openShareDeck(deck.id)}
               onCram={() => deck && openCramDialog(deck.id)}
+              onExportApkg={async () => {
+                if (!deck) return;
+                const deckCards = await db.cards.where("deckId").equals(deck.id).toArray();
+                if (deckCards.length === 0) {
+                  toast("Deck has no cards to export", "error");
+                  return;
+                }
+                try {
+                  toast("Building .apkg package…", "info");
+                  const blob = await exportDeckToApkg([deck], deckCards);
+                  downloadBlobFile(formatApkgFilename(deck.title), blob);
+                  toast(`Exported "${deck.title}" (.apkg)`, "success");
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : "Failed to export .apkg", "error");
+                }
+              }}
               onExportCsv={async () => {
                 if (!deck) return;
                 const deckCards = await db.cards.where("deckId").equals(deck.id).toArray();

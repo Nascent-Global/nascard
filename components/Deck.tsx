@@ -7,6 +7,8 @@ import {
   ChevronRight,
   Download,
   Folder,
+  HelpCircle,
+  Image as ImageIcon,
   MoreHorizontal,
   Play,
   Plus,
@@ -31,10 +33,12 @@ interface DeckRowProps {
   onToggleCollapse: () => void;
   counts: DeckCounts;
   onAddCard: () => void;
+  onOcclusion: () => void;
   onSettings: () => void;
   onShare: () => void;
   onCram: () => void;
   onExportCsv: () => void;
+  onExportApkg: () => void;
   onReset: () => void;
   onDelete: () => void;
 }
@@ -50,10 +54,12 @@ export default function Deck({
   onToggleCollapse,
   counts,
   onAddCard,
+  onOcclusion,
   onSettings,
   onShare,
   onCram,
   onExportCsv,
+  onExportApkg,
   onReset,
   onDelete,
 }: DeckRowProps) {
@@ -156,12 +162,18 @@ export default function Deck({
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-9 z-30 w-44 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+              <div className="absolute right-0 top-9 z-30 w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
                 <Link
                   href={`/study?deckId=${encodeURIComponent(id)}`}
                   className="flex items-center gap-2 rounded px-2.5 py-1.5 text-xs hover:bg-accent"
                 >
                   <Play className="size-3.5" /> Study Now
+                </Link>
+                <Link
+                  href={`/quiz?deckId=${encodeURIComponent(id)}`}
+                  className="flex items-center gap-2 rounded px-2.5 py-1.5 text-xs hover:bg-accent"
+                >
+                  <HelpCircle className="size-3.5 text-blue-500" /> Quiz Mode
                 </Link>
                 <button
                   type="button"
@@ -184,6 +196,17 @@ export default function Deck({
                   className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
                 >
                   <Plus className="size-3.5" /> Add Card
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setMenuOpen(false);
+                    onOcclusion();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                >
+                  <ImageIcon className="size-3.5" /> Image Occlusion
                 </button>
                 <Link
                   href={`/browse?deckId=${encodeURIComponent(id)}`}
@@ -212,6 +235,17 @@ export default function Deck({
                   className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
                 >
                   <Settings2 className="size-3.5" /> Deck Options
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setMenuOpen(false);
+                    onExportApkg();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
+                >
+                  <Download className="size-3.5" /> Export Anki (.apkg)
                 </button>
                 <button
                   type="button"

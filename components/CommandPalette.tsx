@@ -6,6 +6,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import {
   BarChart3,
   Download,
+  HelpCircle,
+  Image as ImageIcon,
   Layers,
   Palette,
   Play,
@@ -39,6 +41,7 @@ export default function CommandPalette() {
   const isOpen = useAppStore((s) => s.isCommandPaletteOpen);
   const setOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const openAddCard = useAppStore((s) => s.openAddCard);
+  const openOcclusionDialog = useAppStore((s) => s.openOcclusionDialog);
   const openCramDialog = useAppStore((s) => s.openCramDialog);
   const openImportExport = useAppStore((s) => s.openImportExport);
   const setPreferencesOpen = useAppStore((s) => s.setPreferencesOpen);
@@ -77,6 +80,26 @@ export default function CommandPalette() {
         onSelect: () => {
           close();
           openAddCard();
+        },
+      },
+      {
+        id: "act-occlusion",
+        group: "Actions",
+        label: "Image Occlusion",
+        icon: ImageIcon,
+        onSelect: () => {
+          close();
+          openOcclusionDialog();
+        },
+      },
+      {
+        id: "act-quiz",
+        group: "Actions",
+        label: "Quiz Mode (Multiple Choice)",
+        icon: HelpCircle,
+        onSelect: () => {
+          close();
+          router.push("/quiz");
         },
       },
       {
@@ -222,6 +245,7 @@ export default function CommandPalette() {
     router,
     setOpen,
     openAddCard,
+    openOcclusionDialog,
     openCreateDeck,
     openCramDialog,
     openImportExport,

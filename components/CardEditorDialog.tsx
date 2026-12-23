@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Star, X } from "lucide-react";
+import { Image as ImageIcon, Music, Star, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +21,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import MarkdownEditor from "./MarkdownEditor";
-import { db, createCard, updateCard } from "@/lib/db/database";
+import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
+import { db, createCard, saveMediaBlob, updateCard } from "@/lib/db/database";
 import { extractClozeIndices } from "@/lib/srs/cloze";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
@@ -34,6 +35,7 @@ export default function CardEditorDialog() {
   const editingCardId = useAppStore((s) => s.editingCardId);
   const defaultCardDeckId = useAppStore((s) => s.defaultCardDeckId);
   const closeDialog = useAppStore((s) => s.closeCardDialog);
+  const openOcclusionDialog = useAppStore((s) => s.openOcclusionDialog);
   const toast = useAppStore((s) => s.toast);
 
   const profile = useActiveProfile();
@@ -62,9 +64,11 @@ export default function CardEditorDialog() {
   const [tagInput, setTagInput] = useState("");
   const [isStarred, setIsStarred] = useState(false);
   const [suspended, setSuspended] = useState(false);
+  const [audioMediaId, setAudioMediaId] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const frontRef = useRef<HTMLTextAreaElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
 
   const isEditMode = Boolean(editingCardId);
 
@@ -87,6 +91,7 @@ export default function CardEditorDialog() {
       setTags(editingCard.tags);
       setIsStarred(editingCard.isStarred);
       setSuspended(editingCard.suspended);
+      setAudioMediaId(editingCard.audioMediaId);
     } else if (!editingCardId) {
       setNoteMode("basic");
       setQuestion("");
@@ -94,6 +99,7 @@ export default function CardEditorDialog() {
       setTags([]);
       setIsStarred(false);
       setSuspended(false);
+      setAudioMediaId(undefined);
       const preferred =
         defaultCardDeckId && decks.some((d) => d.id === defaultCardDeckId)
           ? defaultCardDeckId
@@ -157,8 +163,15 @@ export default function CardEditorDialog() {
           tags: finalTags,
           isStarred,
           suspended,
+          audioMediaId,
           cardType:
-            noteMode === "cloze" ? "cloze" : noteMode === "type" ? "type" : "basic",
+            editingCard?.cardType === "occlusion"
+              ? "occlusion"
+              : noteMode === "cloze"
+                ? "cloze"
+                : noteMode === "type"
+                  ? "type"
+                  : "basic",
           clozeIndex:
             noteMode === "cloze"
               ? editingCard?.clozeIndex && clozeIndices.includes(editingCard.clozeIndex)
@@ -178,6 +191,7 @@ export default function CardEditorDialog() {
             answer,
             tags: finalTags,
             isStarred,
+            audioMediaId,
             cardType: "cloze",
             clozeIndex: idx,
             noteGroupId: groupId,
@@ -194,6 +208,7 @@ export default function CardEditorDialog() {
           setAnswer("");
           setTagInput("");
           setIsStarred(false);
+          setAudioMediaId(undefined);
           requestAnimationFrame(() => frontRef.current?.focus());
         }
       } else if (noteMode === "basic-reverse") {
@@ -205,6 +220,7 @@ export default function CardEditorDialog() {
           answer,
           tags: finalTags,
           isStarred,
+          audioMediaId,
           cardType: "basic",
           noteGroupId: groupId,
         });
@@ -215,6 +231,7 @@ export default function CardEditorDialog() {
           answer: question,
           tags: finalTags,
           isStarred,
+          audioMediaId,
           cardType: "basic",
           noteGroupId: groupId,
         });
@@ -226,6 +243,7 @@ export default function CardEditorDialog() {
           setAnswer("");
           setTagInput("");
           setIsStarred(false);
+          setAudioMediaId(undefined);
           requestAnimationFrame(() => frontRef.current?.focus());
         }
       } else {
@@ -236,6 +254,7 @@ export default function CardEditorDialog() {
           answer,
           tags: finalTags,
           isStarred,
+          audioMediaId,
           cardType: noteMode === "type" ? "type" : "basic",
         });
         toast("Card added", "success");
@@ -246,6 +265,7 @@ export default function CardEditorDialog() {
           setAnswer("");
           setTagInput("");
           setIsStarred(false);
+          setAudioMediaId(undefined);
           requestAnimationFrame(() => frontRef.current?.focus());
         }
       }
@@ -339,6 +359,57 @@ export default function CardEditorDialog() {
                 </SelectContent>
               </Select>
             </div>
+
+            {!isEditMode && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const chosen = deckId;
+                  closeDialog();
+                  openOcclusionDialog(chosen || null);
+                }}
+              >
+                <ImageIcon className="size-3.5" /> Image Occlusion
+              </Button>
+            )}
+
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept="audio/*"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const saved = await saveMediaBlob(file, file.name);
+                setAudioMediaId(saved.id);
+                toast("Audio attached (stored offline)", "success");
+                e.target.value = "";
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => audioInputRef.current?.click()}
+            >
+              <Music className="size-3.5" /> {audioMediaId ? "Replace Audio" : "Attach Audio"}
+            </Button>
+            {audioMediaId && (
+              <div className="flex items-center gap-1.5">
+                <AudioAttachmentPlayer mediaId={audioMediaId} />
+                <button
+                  type="button"
+                  onClick={() => setAudioMediaId(undefined)}
+                  className="rounded p-1 text-muted-foreground hover:bg-destructive/15 hover:text-destructive cursor-pointer"
+                  title="Remove audio"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Front / Cloze Text */}
