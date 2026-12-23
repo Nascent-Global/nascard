@@ -38,12 +38,13 @@ export default function ProfilePicker() {
 
   useEffect(() => {
     if (isOpen) {
-      setSelectedId(activeProfileId ?? profiles[0]?.id ?? "");
+      setSelectedId((prev) => activeProfileId ?? prev ?? profiles[0]?.id ?? "");
       setMode("idle");
       setNameInput("");
       setError(null);
     }
-  }, [isOpen, activeProfileId, profiles.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, activeProfileId]);
 
   const selectedProfile = profiles.find((p) => p.id === selectedId) ?? profiles[0];
 

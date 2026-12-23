@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import MarkdownContent from "./MarkdownContent";
 import { db, recordReview, undoReview, updateCard } from "@/lib/db/database";
 import type { Card, Rating } from "@/lib/db/types";
@@ -27,6 +28,7 @@ import {
   previewIntervals,
 } from "@/lib/srs/sm2";
 import { renderClozeText } from "@/lib/srs/cloze";
+import { diffTypedAnswer } from "@/lib/srs/diff";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
@@ -73,7 +75,27 @@ export default function StudySession() {
   } | null>(null);
   // Cram queue stores ordered card IDs so cram never mutates SM-2 scheduling
   const [cramQueue, setCramQueue] = useState<string[] | null>(null);
+  const [typedAnswer, setTypedAnswer] = useState("");
+  const [swipeHint, setSwipeHint] = useState<"again" | "good" | "easy" | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const cardStartedAtRef = useRef<number>(Date.now());
+
+  const scheduleOptions = useMemo(
+    () => ({
+      scheduler: profile?.scheduler ?? "sm2",
+      desiredRetention: profile?.desiredRetention ?? 0.9,
+      enableFuzz: profile?.enableFuzz ?? true,
+      leechThreshold: profile?.leechThreshold ?? 8,
+      leechAction: profile?.leechAction ?? "tag",
+    }),
+    [
+      profile?.scheduler,
+      profile?.desiredRetention,
+      profile?.enableFuzz,
+      profile?.leechThreshold,
+      profile?.leechAction,
+    ]
+  );
 
   const anyDialogOpen =
     isCardDialogOpen || isPreferencesOpen || isImportExportOpen || isAboutOpen;
@@ -181,11 +203,13 @@ export default function StudySession() {
     if (activeCard && activeCard.id !== pinnedCardId) {
       setPinnedCardId(activeCard.id);
       setRevealed(false);
+      setTypedAnswer("");
       setElapsedSec(0);
       cardStartedAtRef.current = Date.now();
     } else if (!activeCard && pinnedCardId !== null) {
       setPinnedCardId(null);
       setRevealed(false);
+      setTypedAnswer("");
     }
   }, [activeCard, pinnedCardId, pendingAdvance, isCramMode]);
 
@@ -199,8 +223,14 @@ export default function StudySession() {
   }, [activeCard, revealed, showAnswerTimer]);
 
   const previews = useMemo(
-    () => (activeCard && !isCramMode ? previewIntervals(activeCard) : null),
-    [activeCard, isCramMode]
+    () =>
+      activeCard && !isCramMode
+        ? previewIntervals(activeCard, Date.now(), {
+            scheduler: scheduleOptions.scheduler,
+            desiredRetention: scheduleOptions.desiredRetention,
+          })
+        : null,
+    [activeCard, isCramMode, scheduleOptions.scheduler, scheduleOptions.desiredRetention]
   );
 
   const handleRate = useCallback(
@@ -212,13 +242,13 @@ export default function StudySession() {
         setCramQueue((prev) => {
           if (!prev || prev.length === 0) return prev;
           const [current, ...rest] = prev;
-          // Re-queue "Again" cards to practice again in the same cram session
           return rating === 1 ? [...rest, current] : rest;
         });
         setSessionReviewed((n) => n + 1);
         if (rating >= 2) setSessionPassed((n) => n + 1);
         setSessionTotalMs((ms) => ms + elapsedMs);
         setRevealed(false);
+        setTypedAnswer("");
         cardStartedAtRef.current = Date.now();
         setElapsedSec(0);
         return;
@@ -230,11 +260,21 @@ export default function StudySession() {
         setPendingAdvance({ cardId: ratedCard.id, oldUpdatedAt: ratedCard.updatedAt });
         setPinnedCardId(null);
         setRevealed(false);
-        const { previousCard, reviewLog } = await recordReview({
+        setTypedAnswer("");
+        const { previousCard, reviewLog, leechDetected, leechSuspended } = await recordReview({
           card: ratedCard,
           rating,
           elapsedMs,
+          options: scheduleOptions,
         });
+        if (leechDetected) {
+          toast(
+            leechSuspended
+              ? "Leech detected — card tagged #leech & auto-suspended"
+              : "Leech detected — card tagged #leech (consider rewriting)",
+            "error"
+          );
+        }
         setUndoStack((prev) => [
           ...prev.slice(-24),
           { previousCard, reviewLogId: reviewLog.id },
@@ -252,7 +292,7 @@ export default function StudySession() {
         setIsRating(false);
       }
     },
-    [activeCard, isRating, isCramMode, toast]
+    [activeCard, isRating, isCramMode, scheduleOptions, toast]
   );
 
   const handleUndo = useCallback(async () => {
@@ -564,16 +604,80 @@ export default function StudySession() {
         </div>
       ) : (
         <>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <div
+            className={cn(
+              "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card shadow-sm transition-colors",
+              swipeHint === "again" && "border-red-500/60",
+              swipeHint === "good" && "border-emerald-500/60",
+              swipeHint === "easy" && "border-blue-500/60",
+              !swipeHint && "border-border"
+            )}
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+            }}
+            onTouchMove={(e) => {
+              if (!revealed || !touchStartRef.current) return;
+              const t = e.touches[0];
+              if (!t) return;
+              const dx = t.clientX - touchStartRef.current.x;
+              const dy = t.clientY - touchStartRef.current.y;
+              if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+                setSwipeHint(dx < 0 ? "again" : "good");
+              } else if (dy < -55 && Math.abs(dy) > Math.abs(dx)) {
+                setSwipeHint("easy");
+              } else {
+                setSwipeHint(null);
+              }
+            }}
+            onTouchEnd={(e) => {
+              const start = touchStartRef.current;
+              touchStartRef.current = null;
+              setSwipeHint(null);
+              if (!start || !revealed) return;
+              const t = e.changedTouches[0];
+              if (!t) return;
+              const dx = t.clientX - start.x;
+              const dy = t.clientY - start.y;
+              if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)) {
+                void handleRate(dx < 0 ? 1 : 3);
+              } else if (dy < -80 && Math.abs(dy) > Math.abs(dx)) {
+                void handleRate(4);
+              }
+            }}
+          >
+            {swipeHint && (
+              <div
+                className={cn(
+                  "pointer-events-none absolute top-11 left-1/2 z-10 -translate-x-1/2 rounded-full px-3 py-0.5 text-xs font-semibold uppercase tracking-wide shadow-sm",
+                  swipeHint === "again" && "bg-red-500 text-white",
+                  swipeHint === "good" && "bg-emerald-500 text-white",
+                  swipeHint === "easy" && "bg-blue-500 text-white"
+                )}
+              >
+                {swipeHint}
+              </div>
+            )}
+
             {/* Card meta toolbar */}
             <div className="flex shrink-0 items-center justify-between border-b border-border/70 px-4 py-2 text-xs text-muted-foreground">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="rounded bg-muted px-1.5 py-0.5 font-medium capitalize text-foreground/80">
                   {isCramMode ? "cram" : activeCard.state}
                 </span>
+                {!isCramMode && scheduleOptions.scheduler === "fsrs" && (
+                  <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-medium text-cyan-700 dark:text-cyan-300">
+                    FSRS
+                  </span>
+                )}
                 {isCloze && (
                   <span className="rounded bg-purple-500/15 px-1.5 py-0.5 font-medium text-purple-700 dark:text-purple-300">
                     cloze c{clozeIdx}
+                  </span>
+                )}
+                {activeCard.cardType === "type" && (
+                  <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
+                    type-in
                   </span>
                 )}
                 {activeCard.tags.slice(0, 4).map((t) => (
@@ -625,10 +729,76 @@ export default function StudySession() {
             </div>
 
             {/* Front & Back */}
-            <div className="flex min-h-0 flex-1 flex-col justify-start gap-5 overflow-y-auto px-6 py-6 sm:px-10">
+            <div
+              className="flex min-h-0 flex-1 flex-col justify-start gap-5 overflow-y-auto px-6 py-6 sm:px-10"
+              onClick={(e) => {
+                if (!revealed && activeCard.cardType !== "type" && !isTypingTarget(e.target)) {
+                  setRevealed(true);
+                }
+              }}
+            >
               <div className="text-center text-lg sm:text-xl">
                 <MarkdownContent content={revealed && isCloze ? backMainContent : frontContent} />
               </div>
+
+              {/* Type-in-the-answer input before reveal */}
+              {activeCard.cardType === "type" && !revealed && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setRevealed(true);
+                  }}
+                  className="mx-auto flex w-full max-w-md flex-col gap-2"
+                >
+                  <Input
+                    value={typedAnswer}
+                    onChange={(e) => setTypedAnswer(e.target.value)}
+                    placeholder="Type your answer and press Enter…"
+                    autoFocus
+                    className="text-center font-mono text-base"
+                  />
+                </form>
+              )}
+
+              {/* Character diff for type-in cards after reveal */}
+              {activeCard.cardType === "type" && revealed && (() => {
+                const diff = diffTypedAnswer(typedAnswer, activeCard.answer);
+                return (
+                  <div className="mx-auto flex w-full max-w-lg flex-col gap-2 rounded-xl border border-border bg-muted/40 p-4 text-center">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {diff.exactMatch ? (
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          Exact match!
+                        </span>
+                      ) : diff.normalizedMatch ? (
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          Match (case/spacing differs)
+                        </span>
+                      ) : (
+                        <span className="text-amber-600 dark:text-amber-400">
+                          Answer Comparison
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center font-mono text-base break-all">
+                      {diff.segments.map((seg, i) => (
+                        <span
+                          key={i}
+                          className={cn(
+                            seg.status === "equal" && "text-emerald-700 dark:text-emerald-400",
+                            seg.status === "extra" &&
+                              "bg-red-500/20 text-red-600 line-through dark:text-red-400 rounded px-0.5",
+                            seg.status === "missing" &&
+                              "bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded px-0.5 underline"
+                          )}
+                        >
+                          {seg.text}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {revealed && !isCloze && (
                 <>

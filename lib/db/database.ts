@@ -8,9 +8,14 @@ import type {
   Profile,
   Rating,
   ReviewLog,
+  SavedCramPreset,
   SharedDeckPayload,
 } from "./types";
-import { createInitialCardFields, scheduleCard } from "@/lib/srs/sm2";
+import {
+  createInitialCardFields,
+  scheduleCardWithOptions,
+  type ScheduleOptions,
+} from "@/lib/srs/sm2";
 
 export class NascardDB extends Dexie {
   profiles!: Table<Profile, string>;
@@ -18,6 +23,7 @@ export class NascardDB extends Dexie {
   cards!: Table<Card, string>;
   reviews!: Table<ReviewLog, string>;
   media!: Table<MediaAsset, string>;
+  savedPresets!: Table<SavedCramPreset, string>;
 
   constructor() {
     super("nascard-db");
@@ -34,6 +40,15 @@ export class NascardDB extends Dexie {
         "id, profileId, deckId, state, due, suspended, isStarred, *tags, [deckId+state], noteGroupId",
       reviews: "id, profileId, deckId, cardId, reviewedAt, [profileId+reviewedAt], [deckId+reviewedAt]",
       media: "id, createdAt",
+    });
+    this.version(3).stores({
+      profiles: "id, name, createdAt",
+      decks: "id, profileId, [profileId+title], createdAt",
+      cards:
+        "id, profileId, deckId, state, due, suspended, isStarred, *tags, [deckId+state], noteGroupId",
+      reviews: "id, profileId, deckId, cardId, reviewedAt, [profileId+reviewedAt], [deckId+reviewedAt]",
+      media: "id, createdAt",
+      savedPresets: "id, profileId, createdAt",
     });
   }
 }
@@ -138,9 +153,42 @@ export async function renameProfile(id: string, name: string): Promise<void> {
 
 export async function updateProfileSettings(
   id: string,
-  updates: Partial<Pick<Profile, "dailyNewLimit" | "dailyReviewLimit" | "dayRolloverHour" | "name">>
+  updates: Partial<
+    Pick<
+      Profile,
+      | "dailyNewLimit"
+      | "dailyReviewLimit"
+      | "dayRolloverHour"
+      | "name"
+      | "scheduler"
+      | "desiredRetention"
+      | "enableFuzz"
+      | "burySiblings"
+      | "leechThreshold"
+      | "leechAction"
+    >
+  >
 ): Promise<void> {
   await db.profiles.update(id, { ...updates, updatedAt: Date.now() });
+}
+
+export async function createCramPreset(
+  params: Omit<SavedCramPreset, "id" | "createdAt">
+): Promise<SavedCramPreset> {
+  const name = params.name.trim();
+  if (!name) throw new Error("Preset name is required");
+  const preset: SavedCramPreset = {
+    ...params,
+    name,
+    id: crypto.randomUUID(),
+    createdAt: Date.now(),
+  };
+  await db.savedPresets.add(preset);
+  return preset;
+}
+
+export async function deleteCramPreset(id: string): Promise<void> {
+  await db.savedPresets.delete(id);
 }
 
 export async function deleteProfile(id: string): Promise<void> {
@@ -148,12 +196,21 @@ export async function deleteProfile(id: string): Promise<void> {
   if (total <= 1) {
     throw new Error("You must keep at least one profile");
   }
-  await db.transaction("rw", db.profiles, db.decks, db.cards, db.reviews, async () => {
-    await db.reviews.where("profileId").equals(id).delete();
-    await db.cards.where("profileId").equals(id).delete();
-    await db.decks.where("profileId").equals(id).delete();
-    await db.profiles.delete(id);
-  });
+  await db.transaction(
+    "rw",
+    db.profiles,
+    db.decks,
+    db.cards,
+    db.reviews,
+    db.savedPresets,
+    async () => {
+      await db.reviews.where("profileId").equals(id).delete();
+      await db.cards.where("profileId").equals(id).delete();
+      await db.decks.where("profileId").equals(id).delete();
+      await db.savedPresets.where("profileId").equals(id).delete();
+      await db.profiles.delete(id);
+    }
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -385,10 +442,17 @@ export async function recordReview(params: {
   rating: Rating;
   elapsedMs: number;
   now?: number;
-}): Promise<{ previousCard: Card; nextCard: Card; reviewLog: ReviewLog }> {
+  options?: ScheduleOptions;
+}): Promise<{
+  previousCard: Card;
+  nextCard: Card;
+  reviewLog: ReviewLog;
+  leechDetected: boolean;
+  leechSuspended: boolean;
+}> {
   const now = params.now ?? Date.now();
   const previousCard: Card = { ...params.card, tags: [...params.card.tags] };
-  const result = scheduleCard(params.card, params.rating, now);
+  const result = scheduleCardWithOptions(params.card, params.rating, params.options, now);
 
   const reviewLog: ReviewLog = {
     id: crypto.randomUUID(),
@@ -410,7 +474,13 @@ export async function recordReview(params: {
     await db.reviews.add(reviewLog);
   });
 
-  return { previousCard, nextCard: result.nextCard, reviewLog };
+  return {
+    previousCard,
+    nextCard: result.nextCard,
+    reviewLog,
+    leechDetected: result.leechDetected,
+    leechSuspended: result.leechSuspended,
+  };
 }
 
 export async function undoReview(previousCard: Card, reviewLogId: string): Promise<void> {
@@ -493,13 +563,18 @@ export async function importSharedDeckPayload(
 }
 
 export async function resetAllData(): Promise<Profile> {
-  await db.transaction("rw", db.profiles, db.decks, db.cards, db.reviews, db.media, async () => {
-    await db.reviews.clear();
-    await db.cards.clear();
-    await db.decks.clear();
-    await db.profiles.clear();
-    await db.media.clear();
-  });
+  await db.transaction(
+    "rw",
+    [db.profiles, db.decks, db.cards, db.reviews, db.media, db.savedPresets],
+    async () => {
+      await db.reviews.clear();
+      await db.cards.clear();
+      await db.decks.clear();
+      await db.profiles.clear();
+      await db.media.clear();
+      await db.savedPresets.clear();
+    }
+  );
   return ensureDefaultProfile();
 }
 

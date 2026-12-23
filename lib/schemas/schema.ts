@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 export const CardStateSchema = z.enum(["new", "learning", "review", "relearning"]);
-export const CardTypeSchema = z.enum(["basic", "cloze"]);
+export const CardTypeSchema = z.enum(["basic", "cloze", "type"]);
+export const SchedulerAlgorithmSchema = z.enum(["sm2", "fsrs"]);
+export const LeechActionSchema = z.enum(["tag", "suspend"]);
 export const RatingSchema = z.union([
   z.literal(1),
   z.literal(2),
@@ -14,6 +16,12 @@ export const ProfileInputSchema = z.object({
   dailyNewLimit: z.number().int().min(0).max(9999).default(20),
   dailyReviewLimit: z.number().int().min(0).max(9999).default(200),
   dayRolloverHour: z.number().int().min(0).max(23).default(4),
+  scheduler: SchedulerAlgorithmSchema.optional(),
+  desiredRetention: z.number().min(0.7).max(0.99).optional(),
+  enableFuzz: z.boolean().optional(),
+  burySiblings: z.boolean().optional(),
+  leechThreshold: z.number().int().min(2).max(50).optional(),
+  leechAction: LeechActionSchema.optional(),
 });
 
 export const DeckInputSchema = z.object({
@@ -42,6 +50,12 @@ export const ProfileRecordSchema = z.object({
   dailyNewLimit: z.number().int().min(0),
   dailyReviewLimit: z.number().int().min(0),
   dayRolloverHour: z.number().int().min(0).max(23),
+  scheduler: SchedulerAlgorithmSchema.optional(),
+  desiredRetention: z.number().min(0.7).max(0.99).optional(),
+  enableFuzz: z.boolean().optional(),
+  burySiblings: z.boolean().optional(),
+  leechThreshold: z.number().int().min(2).max(50).optional(),
+  leechAction: LeechActionSchema.optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -73,6 +87,8 @@ export const CardRecordSchema = z.object({
   due: z.number(),
   interval: z.number().min(0),
   easeFactor: z.number().min(1.0),
+  stability: z.number().min(0).optional(),
+  difficulty: z.number().min(1).max(10).optional(),
   reps: z.number().int().min(0),
   lapses: z.number().int().min(0),
   stepIndex: z.number().int().min(0),

@@ -3,10 +3,13 @@ import type {
   CardState,
   Deck,
   DeckCounts,
+  LeechAction,
   Profile,
   Rating,
   ReviewLog,
+  SchedulerAlgorithm,
 } from "@/lib/db/types";
+import { scheduleCardFsrs } from "./fsrs";
 
 export const MINUTE_MS = 60 * 1000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -22,6 +25,7 @@ export const HARD_MULTIPLIER = 1.2;
 export const EASY_BONUS = 1.3;
 export const LAPSE_INTERVAL_MULTIPLIER = 0.5;
 export const MATURE_INTERVAL_DAYS = 21;
+export const DEFAULT_LEECH_THRESHOLD = 8;
 
 export function createInitialCardFields(now = Date.now()) {
   return {
@@ -79,6 +83,24 @@ export function formatDueRelative(card: Card, now = Date.now()): string {
   return `in ${formatIntervalDays(diff / DAY_MS)}`;
 }
 
+/**
+ * Applies Anki-style randomized interval fuzz (±5%–15% depending on interval size)
+ * to prevent cards learned on the same day from bunching up on future due dates.
+ */
+export function applyIntervalFuzz(days: number, rng: () => number = Math.random): number {
+  if (days < 3) return days;
+  let range = 1;
+  if (days < 7) {
+    range = 1;
+  } else if (days < 30) {
+    range = Math.max(2, Math.round(days * 0.12));
+  } else {
+    range = Math.max(4, Math.round(days * 0.05));
+  }
+  const delta = Math.round((rng() * 2 - 1) * range);
+  return Math.max(2, days + delta);
+}
+
 export interface ScheduleResult {
   nextCard: Card;
   stateBefore: CardState;
@@ -87,6 +109,18 @@ export interface ScheduleResult {
   intervalAfter: number;
   easeAfter: number;
   dueDeltaMs: number;
+  isLapse: boolean;
+  leechDetected: boolean;
+  leechSuspended: boolean;
+}
+
+export interface ScheduleOptions {
+  scheduler?: SchedulerAlgorithm;
+  desiredRetention?: number;
+  enableFuzz?: boolean;
+  leechThreshold?: number;
+  leechAction?: LeechAction;
+  rng?: () => number;
 }
 
 function clampEase(ease: number): number {
@@ -95,8 +129,6 @@ function clampEase(ease: number): number {
 
 /**
  * Pure Anki-inspired SM-2 scheduler.
- * Supports learning steps (1m, 10m), relearning step (10m), graduating/easy intervals,
- * ease floor of 1.3, and lapse recovery intervals.
  */
 export function scheduleCard(
   card: Card,
@@ -113,17 +145,16 @@ export function scheduleCard(
   let lapses = card.lapses;
   const reps = card.reps + 1;
   let dueDeltaMs = MINUTE_MS;
+  let isLapse = false;
 
   if (card.state === "new" || card.state === "learning") {
     const safeStep = Math.min(Math.max(stepIndex, 0), LEARNING_STEPS_MIN.length - 1);
 
     if (rating === 1) {
-      // Again: restart learning steps
       state = "learning";
       stepIndex = 0;
       dueDeltaMs = LEARNING_STEPS_MIN[0] * MINUTE_MS;
     } else if (rating === 2) {
-      // Hard: repeat current step (avg of first two steps when at step 0)
       state = "learning";
       stepIndex = safeStep;
       const hardMin =
@@ -132,7 +163,6 @@ export function scheduleCard(
           : Math.round(LEARNING_STEPS_MIN[safeStep] * 1.5);
       dueDeltaMs = hardMin * MINUTE_MS;
     } else if (rating === 3) {
-      // Good: advance step or graduate
       if (safeStep + 1 < LEARNING_STEPS_MIN.length) {
         state = "learning";
         stepIndex = safeStep + 1;
@@ -144,7 +174,6 @@ export function scheduleCard(
         dueDeltaMs = interval * DAY_MS;
       }
     } else {
-      // Easy: graduate immediately with easy interval
       state = "review";
       stepIndex = 0;
       interval = EASY_INTERVAL_DAYS;
@@ -154,7 +183,7 @@ export function scheduleCard(
     const currentInterval = Math.max(1, card.interval);
 
     if (rating === 1) {
-      // Lapse: move to relearning, drop ease, cut interval
+      isLapse = true;
       lapses += 1;
       easeFactor = clampEase(easeFactor - 0.2);
       state = "relearning";
@@ -180,7 +209,6 @@ export function scheduleCard(
       dueDeltaMs = interval * DAY_MS;
     }
   } else {
-    // Relearning
     const resumeInterval = Math.max(1, card.interval);
     if (rating === 1) {
       state = "relearning";
@@ -224,16 +252,114 @@ export function scheduleCard(
     intervalAfter: interval,
     easeAfter: easeFactor,
     dueDeltaMs,
+    isLapse,
+    leechDetected: false,
+    leechSuspended: false,
   };
 }
 
-export function previewIntervals(card: Card, now = Date.now()): Record<Rating, string> {
+/**
+ * Schedules a card using either SM-2 or FSRS v4.5, optionally applying interval fuzz
+ * and leech detection/auto-suspend.
+ */
+export function scheduleCardWithOptions(
+  card: Card,
+  rating: Rating,
+  options: ScheduleOptions = {},
+  now = Date.now()
+): ScheduleResult {
+  const scheduler = options.scheduler ?? "sm2";
+  const base: ScheduleResult =
+    scheduler === "fsrs"
+      ? {
+          ...scheduleCardFsrs(card, rating, now, options.desiredRetention ?? 0.9),
+          leechDetected: false,
+          leechSuspended: false,
+        }
+      : scheduleCard(card, rating, now);
+
+  let nextCard = base.nextCard;
+  let intervalAfter = base.intervalAfter;
+  let dueDeltaMs = base.dueDeltaMs;
+
+  // Apply interval fuzz on graduated review intervals >= 3 days
+  if (options.enableFuzz && nextCard.state === "review" && nextCard.interval >= 3) {
+    const fuzzed = applyIntervalFuzz(nextCard.interval, options.rng);
+    intervalAfter = fuzzed;
+    dueDeltaMs = fuzzed * DAY_MS;
+    nextCard = {
+      ...nextCard,
+      interval: fuzzed,
+      due: now + dueDeltaMs,
+    };
+  }
+
+  // Leech detection when a review card lapses and crosses the threshold
+  const threshold = options.leechThreshold ?? DEFAULT_LEECH_THRESHOLD;
+  let leechDetected = false;
+  let leechSuspended = false;
+
+  if (base.isLapse && nextCard.lapses >= threshold && nextCard.lapses % threshold === 0) {
+    leechDetected = true;
+    const tags = nextCard.tags.some((t) => t.toLowerCase() === "leech")
+      ? nextCard.tags
+      : [...nextCard.tags, "leech"];
+    const shouldSuspend = (options.leechAction ?? "tag") === "suspend";
+    leechSuspended = shouldSuspend;
+    nextCard = {
+      ...nextCard,
+      tags,
+      suspended: shouldSuspend ? true : nextCard.suspended,
+    };
+  }
+
   return {
-    1: formatIntervalMs(scheduleCard(card, 1, now).dueDeltaMs),
-    2: formatIntervalMs(scheduleCard(card, 2, now).dueDeltaMs),
-    3: formatIntervalMs(scheduleCard(card, 3, now).dueDeltaMs),
-    4: formatIntervalMs(scheduleCard(card, 4, now).dueDeltaMs),
+    ...base,
+    nextCard,
+    intervalAfter,
+    dueDeltaMs,
+    leechDetected,
+    leechSuspended,
   };
+}
+
+export function previewIntervals(
+  card: Card,
+  now = Date.now(),
+  options: Pick<ScheduleOptions, "scheduler" | "desiredRetention"> = {}
+): Record<Rating, string> {
+  const opts: ScheduleOptions = { ...options, enableFuzz: false };
+  return {
+    1: formatIntervalMs(scheduleCardWithOptions(card, 1, opts, now).dueDeltaMs),
+    2: formatIntervalMs(scheduleCardWithOptions(card, 2, opts, now).dueDeltaMs),
+    3: formatIntervalMs(scheduleCardWithOptions(card, 3, opts, now).dueDeltaMs),
+    4: formatIntervalMs(scheduleCardWithOptions(card, 4, opts, now).dueDeltaMs),
+  };
+}
+
+/**
+ * Returns a Set of card IDs that are buried today because a sibling card
+ * sharing the same `noteGroupId` (reverse pair or cloze sibling) was already reviewed today.
+ */
+export function getBuriedCardIds(cards: Card[], reviewsToday: ReviewLog[]): Set<string> {
+  const buried = new Set<string>();
+  if (reviewsToday.length === 0) return buried;
+
+  const reviewedIds = new Set(reviewsToday.map((r) => r.cardId));
+  const reviewedGroups = new Set<string>();
+  for (const c of cards) {
+    if (c.noteGroupId && reviewedIds.has(c.id)) {
+      reviewedGroups.add(c.noteGroupId);
+    }
+  }
+  if (reviewedGroups.size === 0) return buried;
+
+  for (const c of cards) {
+    if (c.noteGroupId && reviewedGroups.has(c.noteGroupId) && !reviewedIds.has(c.id)) {
+      buried.add(c.id);
+    }
+  }
+  return buried;
 }
 
 /**
@@ -255,13 +381,15 @@ export function getTodayReviewUsage(reviewsToday: ReviewLog[]) {
 export function computeDeckCounts(
   cards: Card[],
   reviewsToday: ReviewLog[],
-  profile: Pick<Profile, "dailyNewLimit" | "dailyReviewLimit">,
+  profile: Pick<Profile, "dailyNewLimit" | "dailyReviewLimit" | "burySiblings">,
   deck?: Pick<Deck, "dailyNewLimit" | "dailyReviewLimit">,
   now = Date.now()
 ): DeckCounts {
   const newLimit = deck?.dailyNewLimit ?? profile.dailyNewLimit;
   const reviewLimit = deck?.dailyReviewLimit ?? profile.dailyReviewLimit;
   const { newUsed, reviewUsed } = getTodayReviewUsage(reviewsToday);
+  const buriedIds =
+    profile.burySiblings === false ? new Set<string>() : getBuriedCardIds(cards, reviewsToday);
 
   let rawNew = 0;
   let learnCount = 0;
@@ -273,6 +401,8 @@ export function computeDeckCounts(
       suspendedCount++;
       continue;
     }
+    if (buriedIds.has(card.id)) continue;
+
     if (card.state === "new") {
       rawNew++;
     } else if (card.state === "learning" || card.state === "relearning") {
@@ -291,22 +421,17 @@ export function computeDeckCounts(
   };
 }
 
-/**
- * Picks the next card to study using Anki priority:
- * 1. Due learning / relearning cards (earliest due first)
- * 2. Due review cards (up to daily review limit)
- * 3. New cards (up to daily new limit)
- * 4. Soonest waiting learning/relearning card (if within learn-ahead window, default 20m)
- */
 export function pickNextCard(
   cards: Card[],
   reviewsToday: ReviewLog[],
-  profile: Pick<Profile, "dailyNewLimit" | "dailyReviewLimit">,
+  profile: Pick<Profile, "dailyNewLimit" | "dailyReviewLimit" | "burySiblings">,
   deck?: Pick<Deck, "dailyNewLimit" | "dailyReviewLimit">,
   now = Date.now(),
   learnAheadMs = 20 * MINUTE_MS
 ): Card | null {
-  const active = cards.filter((c) => !c.suspended);
+  const buriedIds =
+    profile.burySiblings === false ? new Set<string>() : getBuriedCardIds(cards, reviewsToday);
+  const active = cards.filter((c) => !c.suspended && !buriedIds.has(c.id));
   const newLimit = deck?.dailyNewLimit ?? profile.dailyNewLimit;
   const reviewLimit = deck?.dailyReviewLimit ?? profile.dailyReviewLimit;
   const { newUsed, reviewUsed } = getTodayReviewUsage(reviewsToday);
@@ -330,7 +455,6 @@ export function pickNextCard(
     if (newCards.length > 0) return newCards[0];
   }
 
-  // Learn ahead: show upcoming learning cards so the user isn't stuck waiting a minute
   const upcomingLearning = active
     .filter(
       (c) =>
@@ -350,6 +474,14 @@ export interface DayBucket {
   count: number;
 }
 
+export interface DeckStatRow {
+  deckId: string;
+  title: string;
+  totalCards: number;
+  reviewCount: number;
+  retentionRate: number | null;
+}
+
 export interface StudyStatistics {
   reviewedToday: number;
   currentStreak: number;
@@ -357,6 +489,8 @@ export interface StudyStatistics {
   retentionRate: number | null;
   totalReviews30d: number;
   totalCards: number;
+  avgAnswerMs: number | null;
+  buttonDistribution: Record<Rating, number>;
   maturity: {
     new: number;
     learning: number;
@@ -366,6 +500,8 @@ export interface StudyStatistics {
   };
   history14d: DayBucket[];
   forecast14d: DayBucket[];
+  heatmap112d: DayBucket[];
+  byDeck: DeckStatRow[];
 }
 
 function formatShortDay(ts: number): string {
@@ -377,28 +513,44 @@ export function computeStatistics(
   reviews: ReviewLog[],
   cards: Card[],
   rolloverHour = 4,
-  now = Date.now()
+  now = Date.now(),
+  decks: Array<Pick<Deck, "id" | "title">> = []
 ): StudyStatistics {
   const todayStart = getStudyDayStart(now, rolloverHour);
 
-  // Bucket reviews by study day start
   const countsByDay = new Map<number, number>();
   let reviewedToday = 0;
   let passed30d = 0;
   let total30d = 0;
+  let elapsedSum = 0;
+  let elapsedCount = 0;
+  const buttonDistribution: Record<Rating, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const thirtyDaysAgo = todayStart - 29 * DAY_MS;
+
+  const deckReviews = new Map<string, { total: number; passed: number }>();
 
   for (const r of reviews) {
     const dayStart = getStudyDayStart(r.reviewedAt, rolloverHour);
     countsByDay.set(dayStart, (countsByDay.get(dayStart) ?? 0) + 1);
+    buttonDistribution[r.rating] = (buttonDistribution[r.rating] ?? 0) + 1;
+    if (r.elapsedMs > 0) {
+      // Cap outliers at 120s so an idle tab doesn't skew average answer time
+      elapsedSum += Math.min(r.elapsedMs, 120_000);
+      elapsedCount++;
+    }
     if (dayStart === todayStart) reviewedToday++;
     if (r.reviewedAt >= thirtyDaysAgo) {
       total30d++;
       if (r.rating >= 2) passed30d++;
     }
+
+    const dr = deckReviews.get(r.deckId) ?? { total: 0, passed: 0 };
+    dr.total++;
+    if (r.rating >= 2) dr.passed++;
+    deckReviews.set(r.deckId, dr);
   }
 
-  // Current streak (includes today if reviewed today, or yesterday if not yet reviewed today)
+  // Current streak
   let currentStreak = 0;
   let cursor = countsByDay.has(todayStart) ? todayStart : todayStart - DAY_MS;
   while (countsByDay.has(cursor)) {
@@ -421,9 +573,11 @@ export function computeStatistics(
     prevDay = d;
   }
 
-  // Card maturity breakdown
+  // Maturity breakdown
   const maturity = { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 };
+  const deckCardCounts = new Map<string, number>();
   for (const c of cards) {
+    deckCardCounts.set(c.deckId, (deckCardCounts.get(c.deckId) ?? 0) + 1);
     if (c.suspended) {
       maturity.suspended++;
     } else if (c.state === "new") {
@@ -448,7 +602,18 @@ export function computeStatistics(
     });
   }
 
-  // Next 14 days due forecast (overdue grouped into day 0 "Today")
+  // 16-week (112 days) heatmap calendar
+  const heatmap112d: DayBucket[] = [];
+  for (let i = 111; i >= 0; i--) {
+    const dayStart = todayStart - i * DAY_MS;
+    heatmap112d.push({
+      label: new Date(dayStart).toISOString().slice(0, 10),
+      dayStart,
+      count: countsByDay.get(dayStart) ?? 0,
+    });
+  }
+
+  // Next 14 days due forecast
   const forecast14d: DayBucket[] = [];
   for (let i = 0; i < 14; i++) {
     const dayStart = todayStart + i * DAY_MS;
@@ -470,6 +635,21 @@ export function computeStatistics(
     }
   }
 
+  // Per-deck breakdown
+  const byDeck: DeckStatRow[] = decks
+    .map((d) => {
+      const dr = deckReviews.get(d.id);
+      return {
+        deckId: d.id,
+        title: d.title,
+        totalCards: deckCardCounts.get(d.id) ?? 0,
+        reviewCount: dr?.total ?? 0,
+        retentionRate:
+          dr && dr.total > 0 ? Math.round((dr.passed / dr.total) * 100) : null,
+      };
+    })
+    .sort((a, b) => b.reviewCount - a.reviewCount || a.title.localeCompare(b.title));
+
   return {
     reviewedToday,
     currentStreak,
@@ -477,8 +657,12 @@ export function computeStatistics(
     retentionRate: total30d > 0 ? Math.round((passed30d / total30d) * 100) : null,
     totalReviews30d: total30d,
     totalCards: cards.length,
+    avgAnswerMs: elapsedCount > 0 ? Math.round(elapsedSum / elapsedCount) : null,
+    buttonDistribution,
     maturity,
     history14d,
     forecast14d,
+    heatmap112d,
+    byDeck,
   };
 }

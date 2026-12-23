@@ -50,6 +50,10 @@ interface AppState {
   openCramDialog: (deckId?: string | null) => void;
   closeCramDialog: () => void;
 
+  isCommandPaletteOpen: boolean;
+  setCommandPaletteOpen: (open: boolean) => void;
+  toggleCommandPalette: () => void;
+
   isPreferencesOpen: boolean;
   setPreferencesOpen: (open: boolean) => void;
 
@@ -125,6 +129,11 @@ export const useAppStore = create<AppState>()(
         set({ isCramDialogOpen: true, cramDefaultDeckId: deckId }),
       closeCramDialog: () =>
         set({ isCramDialogOpen: false, cramDefaultDeckId: null }),
+
+      isCommandPaletteOpen: false,
+      setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
+      toggleCommandPalette: () =>
+        set((s) => ({ isCommandPaletteOpen: !s.isCommandPaletteOpen })),
 
       isPreferencesOpen: false,
       setPreferencesOpen: (open) => set({ isPreferencesOpen: open }),
