@@ -35,8 +35,7 @@
       {
         devShells.default = pkgs.mkShell {
           nativeBuildInputs = with pkgs; [
-            nodejs_22
-            pnpm
+            bun
             rustc
             cargo
             rustfmt

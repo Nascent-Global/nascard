@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "global.nascent.nascard",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:3000",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "bun run build",
     "frontendDist": "../out"
   },
   "app": {
