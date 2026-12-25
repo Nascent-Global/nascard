@@ -59,7 +59,7 @@ function BarChart({
   const labelStride = Math.max(1, Math.ceil(buckets.length / 8));
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs">
+    <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-5">
       <div className="flex items-baseline justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">{title}</h2>
@@ -113,7 +113,7 @@ function StackedReviewChart({ buckets }: { buckets: StackedHistoryBucket[] }) {
   ];
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs">
+    <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">Review History (Stacked)</h2>
@@ -193,7 +193,7 @@ function HistogramCard({
   const total = buckets.reduce((sum, b) => sum + b.count, 0);
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs">
+    <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-5">
       <div className="flex items-baseline justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">{title}</h2>
@@ -242,7 +242,7 @@ function HourlyBreakdownChart({ buckets }: { buckets: HourlyBucket[] }) {
   const max = Math.max(1, ...buckets.map((b) => b.count));
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs">
+    <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-5">
       <div className="flex items-baseline justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">Hourly Breakdown</h2>
@@ -316,7 +316,7 @@ function StudyHeatmap({ buckets }: { buckets: DayBucket[] }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs">
+    <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">Study Activity Heatmap</h2>
@@ -620,7 +620,7 @@ export default function StatsDashboard() {
           />
         )}
 
-        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs">
+        <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-5">
           <div className="flex items-baseline justify-between">
             <h2 className="text-sm font-semibold">Answer Button Distribution ({range})</h2>
             <span className="text-xs text-muted-foreground tabular-nums">
@@ -651,7 +651,7 @@ export default function StatsDashboard() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs">
+        <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card/70 p-5">
           <div className="flex items-baseline justify-between">
             <h2 className="text-sm font-semibold">Card Breakdown</h2>
             <span className="text-xs text-muted-foreground tabular-nums">

@@ -67,11 +67,18 @@ export default function Deck({
   const indentPx = depth * 20;
 
   return (
-    <div className="group relative flex items-center justify-between gap-2 border-b border-border px-4 py-3 last:border-0 hover:bg-muted/50 transition-colors">
+    <div className="group relative flex items-center justify-between gap-2 border-b border-border/70 px-2 py-2.5 transition-colors hover:bg-foreground/[0.03] sm:rounded-md sm:border-b sm:px-3">
       <div
-        className="flex min-w-0 flex-1 items-center gap-1.5"
+        className="relative flex min-w-0 flex-1 items-center gap-1.5"
         style={{ paddingLeft: `${indentPx}px` }}
       >
+        {depth > 0 && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-[-10px] bottom-[-10px] border-l border-border/80"
+            style={{ left: `${indentPx - 10}px` }}
+          />
+        )}
         {hasChildren ? (
           <button
             type="button"
@@ -95,7 +102,7 @@ export default function Deck({
             className="flex min-w-0 flex-1 flex-col"
             title={title}
           >
-            <span className="truncate font-medium text-foreground group-hover:text-primary">
+            <span className="truncate text-[15px] font-medium tracking-[-0.01em] text-foreground">
               {label}
             </span>
             {description && (
@@ -108,17 +115,17 @@ export default function Deck({
             onClick={onToggleCollapse}
             className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
           >
-            <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate font-medium text-muted-foreground">{label}</span>
+            <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
+            <span className="truncate text-[15px] font-medium text-muted-foreground">{label}</span>
           </button>
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 sm:gap-4 tabular-nums text-sm font-medium">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-4 tabular-nums text-sm">
         <span
           className={cn(
-            "w-9 text-center",
-            counts.newCount > 0 ? "text-count-new" : "text-muted-foreground/40"
+            "w-9 text-right font-medium",
+            counts.newCount > 0 ? "text-count-new" : "text-muted-foreground/35"
           )}
           title="New cards remaining today"
         >
@@ -126,8 +133,8 @@ export default function Deck({
         </span>
         <span
           className={cn(
-            "w-11 text-center",
-            counts.learnCount > 0 ? "text-count-learn" : "text-muted-foreground/40"
+            "w-11 text-right font-medium",
+            counts.learnCount > 0 ? "text-count-learn" : "text-muted-foreground/35"
           )}
           title="Learning / relearning cards"
         >
@@ -135,28 +142,45 @@ export default function Deck({
         </span>
         <span
           className={cn(
-            "w-9 text-center",
-            counts.dueCount > 0 ? "text-count-due" : "text-muted-foreground/40"
+            "w-9 text-right font-medium",
+            counts.dueCount > 0 ? "text-count-due" : "text-muted-foreground/35"
           )}
           title="Due review cards"
         >
           {counts.dueCount}
         </span>
         <span
-          className="hidden w-11 text-center text-xs text-muted-foreground sm:inline"
+          className="hidden w-11 text-right text-xs text-muted-foreground/75 sm:inline"
           title="Total cards (incl. subdecks)"
         >
           {counts.totalCount}
         </span>
 
         {id ? (
-          <div className="relative">
+          <div className="relative flex items-center gap-0.5 pl-1">
+            <Link
+              href={`/study?deckId=${encodeURIComponent(id)}`}
+              title="Study now"
+              aria-label={`Study ${title}`}
+              className="hidden rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 sm:inline-flex"
+            >
+              <Play className="size-3.5" />
+            </Link>
+            <button
+              type="button"
+              onClick={onAddCard}
+              title="Add card"
+              aria-label={`Add card to ${title}`}
+              className="hidden rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 cursor-pointer sm:inline-flex"
+            >
+              <Plus className="size-3.5" />
+            </button>
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
               onBlur={() => setTimeout(() => setMenuOpen(false), 150)}
               aria-label={`Actions for ${title}`}
-              className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             >
               <MoreHorizontal className="size-4" />
             </button>

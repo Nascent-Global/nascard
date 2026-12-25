@@ -576,7 +576,7 @@ export default function StudySession() {
           </div>
 
           {sessionReviewed > 0 && (
-            <div className="grid grid-cols-3 gap-4 rounded-xl border border-border bg-muted/40 px-6 py-4 text-center">
+            <div className="grid grid-cols-3 gap-4 rounded-lg border border-border bg-muted/40 px-6 py-4 text-center">
               <div>
                 <div className="text-xl font-bold tabular-nums">{sessionReviewed}</div>
                 <div className="text-xs text-muted-foreground">Reviewed</div>
@@ -811,7 +811,7 @@ export default function StudySession() {
               {activeCard.cardType === "type" && revealed && (() => {
                 const diff = diffTypedAnswer(typedAnswer, activeCard.answer);
                 return (
-                  <div className="mx-auto flex w-full max-w-lg flex-col gap-2 rounded-xl border border-border bg-muted/40 p-4 text-center">
+                  <div className="mx-auto flex w-full max-w-lg flex-col gap-2 rounded-lg border border-border bg-muted/40 p-4 text-center">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {diff.exactMatch ? (
                         <span className="text-emerald-600 dark:text-emerald-400">
@@ -891,7 +891,7 @@ export default function StudySession() {
                     disabled={isRating}
                     onClick={() => void handleRate(rating)}
                     className={cn(
-                      "flex flex-col items-center justify-center rounded-xl border px-3 py-2.5 font-semibold transition-colors cursor-pointer disabled:opacity-50",
+                      "flex flex-col items-center justify-center rounded-lg border px-3 py-2.5 font-semibold transition-colors cursor-pointer disabled:opacity-50",
                       className
                     )}
                   >
