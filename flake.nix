@@ -24,6 +24,7 @@
           openssl
           pango
           webkitgtk_4_1
+          xz
           zlib
         ]);
 
