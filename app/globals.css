@@ -35,69 +35,69 @@
 }
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.375rem;
 
-  --background: #f6f7f9;
-  --foreground: #14171f;
+  --background: #f9f8f6;
+  --foreground: #191816;
 
-  --card: #ffffff;
-  --card-foreground: #14171f;
+  --card: #fdfcfa;
+  --card-foreground: #191816;
 
-  --popover: #ffffff;
-  --popover-foreground: #14171f;
+  --popover: #fdfcfa;
+  --popover-foreground: #191816;
 
-  --primary: #1f2937;
-  --primary-foreground: #f9fafb;
+  --primary: #1f1e1b;
+  --primary-foreground: #f9f8f6;
 
-  --secondary: #eef0f4;
-  --secondary-foreground: #1f2937;
+  --secondary: #efede8;
+  --secondary-foreground: #1f1e1b;
 
-  --muted: #eef0f4;
-  --muted-foreground: #64748b;
+  --muted: #f1efe9;
+  --muted-foreground: #6b6861;
 
-  --accent: #e8ecf2;
-  --accent-foreground: #14171f;
+  --accent: #eae7e0;
+  --accent-foreground: #191816;
 
-  --destructive: #dc2626;
-  --border: #dfe3ea;
-  --input: #d4dae3;
-  --ring: #64748b;
+  --destructive: #c43b3b;
+  --border: #e6e3dd;
+  --input: #dcd8d0;
+  --ring: #78746c;
 
-  --count-new: #2563eb;
-  --count-learn: #d97706;
-  --count-due: #16a34a;
+  --count-new: #2a63b8;
+  --count-learn: #b86f15;
+  --count-due: #227d4a;
 }
 
 .dark {
-  --background: #0d1016;
-  --foreground: #e6eaf2;
+  --background: #121211;
+  --foreground: #ebe9e4;
 
-  --card: #151923;
-  --card-foreground: #e6eaf2;
+  --card: #181816;
+  --card-foreground: #ebe9e4;
 
-  --popover: #191e2a;
-  --popover-foreground: #e6eaf2;
+  --popover: #1d1d1b;
+  --popover-foreground: #ebe9e4;
 
-  --primary: #e6eaf2;
-  --primary-foreground: #11151d;
+  --primary: #ebe9e4;
+  --primary-foreground: #141413;
 
-  --secondary: #1f2533;
-  --secondary-foreground: #e6eaf2;
+  --secondary: #222220;
+  --secondary-foreground: #ebe9e4;
 
-  --muted: #1c2230;
-  --muted-foreground: #94a3b8;
+  --muted: #1e1e1c;
+  --muted-foreground: #96928a;
 
-  --accent: #242b3b;
-  --accent-foreground: #f1f5f9;
+  --accent: #272724;
+  --accent-foreground: #f2f0eb;
 
-  --destructive: #ef4444;
-  --border: rgba(255, 255, 255, 0.1);
-  --input: rgba(255, 255, 255, 0.14);
-  --ring: #94a3b8;
+  --destructive: #e05a5a;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.13);
+  --ring: #96928a;
 
-  --count-new: #60a5fa;
-  --count-learn: #fbbf24;
-  --count-due: #4ade80;
+  --count-new: #6da3ef;
+  --count-learn: #e3a748;
+  --count-due: #5ec285;
 }
 
 @layer base {
