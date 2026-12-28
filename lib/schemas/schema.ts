@@ -132,6 +132,24 @@ export const ReviewLogRecordSchema = z.object({
   reviewedAt: z.number(),
 });
 
+export const SavedCramPresetSchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  name: z.string(),
+  deckId: z.string().min(1),
+  filter: z.enum(["all", "new", "lapsed", "starred"]),
+  tag: z.string(),
+  limit: z.number().int().min(1),
+  createdAt: z.number(),
+});
+
+export const BackupMediaSchema = z.object({
+  id: z.string().regex(/^[\w-]+$/),
+  name: z.string().optional(),
+  mimeType: z.string(),
+  createdAt: z.number(),
+});
+
 export const BackupSchema = z.object({
   version: z.literal(1),
   app: z.literal("nascard"),
@@ -140,6 +158,8 @@ export const BackupSchema = z.object({
   decks: z.array(DeckRecordSchema),
   cards: z.array(CardRecordSchema),
   reviews: z.array(ReviewLogRecordSchema),
+  savedPresets: z.array(SavedCramPresetSchema).optional(),
+  media: z.array(BackupMediaSchema).optional(),
 });
 
 export const SharedDeckCardSchema = z.object({

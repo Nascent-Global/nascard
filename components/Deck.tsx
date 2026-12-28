@@ -2,316 +2,156 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  ChevronDown,
-  ChevronRight,
-  Download,
-  Folder,
-  HelpCircle,
-  Image as ImageIcon,
-  MoreHorizontal,
-  Play,
-  Plus,
-  RotateCcw,
-  Search,
-  Settings2,
-  Share2,
-  Trash2,
-  Zap,
-} from "lucide-react";
+import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import type { DeckCounts } from "@/lib/db/types";
-import { cn } from "@/lib/utils";
 
 interface DeckRowProps {
   id: string | null;
   title: string;
   label: string;
-  description: string;
   depth: number;
   hasChildren: boolean;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   counts: DeckCounts;
   onAddCard: () => void;
-  onOcclusion: () => void;
   onSettings: () => void;
   onShare: () => void;
   onCram: () => void;
-  onExportCsv: () => void;
-  onExportApkg: () => void;
-  onReset: () => void;
-  onDelete: () => void;
+}
+
+function StudySummary({ counts }: { counts: DeckCounts }) {
+  if (counts.totalCount === 0) return <>No cards yet</>;
+
+  const parts = [
+    { value: counts.newCount, label: "new", className: "text-easy" },
+    { value: counts.learnCount, label: "learning", className: "text-hard" },
+    { value: counts.dueCount, label: "due", className: "text-good" },
+  ].filter((p) => p.value > 0);
+
+  if (parts.length === 0) return <>Done for today</>;
+
+  return parts.map((p) => (
+    <span key={p.label} className={`mr-3 font-medium tabular-nums ${p.className}`}>
+      {p.value} {p.label}
+    </span>
+  ));
 }
 
 export default function Deck({
   id,
   title,
   label,
-  description,
   depth,
   hasChildren,
   isCollapsed,
   onToggleCollapse,
   counts,
   onAddCard,
-  onOcclusion,
   onSettings,
   onShare,
   onCram,
-  onExportCsv,
-  onExportApkg,
-  onReset,
-  onDelete,
 }: DeckRowProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const indentPx = depth * 20;
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const closeMenu = () => setAnchorEl(null);
+  const select = (action: () => void) => {
+    closeMenu();
+    // Let the menu hand focus back first, or it steals it from the dialog being opened
+    setTimeout(action, 0);
+  };
+
+  const encodedId = id ? encodeURIComponent(id) : "";
+  const hasWork = counts.newCount + counts.learnCount + counts.dueCount > 0;
 
   return (
-    <div className="group relative flex items-center justify-between gap-2 border-b border-border/70 px-2 py-2.5 transition-colors hover:bg-foreground/[0.03] sm:rounded-md sm:border-b sm:px-3">
-      <div
-        className="relative flex min-w-0 flex-1 items-center gap-1.5"
-        style={{ paddingLeft: `${indentPx}px` }}
-      >
-        {depth > 0 && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute top-[-10px] bottom-[-10px] border-l border-border/80"
-            style={{ left: `${indentPx - 10}px` }}
-          />
-        )}
-        {hasChildren ? (
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            aria-label={isCollapsed ? `Expand ${label}` : `Collapse ${label}`}
-            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-          >
-            {isCollapsed ? (
-              <ChevronRight className="size-3.5" />
-            ) : (
-              <ChevronDown className="size-3.5" />
-            )}
-          </button>
-        ) : (
-          <span className="inline-block w-4 shrink-0" />
-        )}
-
-        {id ? (
-          <Link
-            href={`/study?deckId=${encodeURIComponent(id)}`}
-            className="flex min-w-0 flex-1 flex-col"
-            title={title}
-          >
-            <span className="truncate text-[15px] font-medium tracking-[-0.01em] text-foreground">
-              {label}
-            </span>
-            {description && (
-              <span className="truncate text-xs text-muted-foreground">{description}</span>
-            )}
-          </Link>
-        ) : (
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
-          >
-            <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
-            <span className="truncate text-[15px] font-medium text-muted-foreground">{label}</span>
-          </button>
-        )}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2 sm:gap-4 tabular-nums text-sm">
-        <span
-          className={cn(
-            "w-9 text-right font-medium",
-            counts.newCount > 0 ? "text-count-new" : "text-muted-foreground/35"
-          )}
-          title="New cards remaining today"
-        >
-          {counts.newCount}
-        </span>
-        <span
-          className={cn(
-            "w-11 text-right font-medium",
-            counts.learnCount > 0 ? "text-count-learn" : "text-muted-foreground/35"
-          )}
-          title="Learning / relearning cards"
-        >
-          {counts.learnCount}
-        </span>
-        <span
-          className={cn(
-            "w-9 text-right font-medium",
-            counts.dueCount > 0 ? "text-count-due" : "text-muted-foreground/35"
-          )}
-          title="Due review cards"
-        >
-          {counts.dueCount}
-        </span>
-        <span
-          className="hidden w-11 text-right text-xs text-muted-foreground/75 sm:inline"
-          title="Total cards (incl. subdecks)"
-        >
-          {counts.totalCount}
-        </span>
-
-        {id ? (
-          <div className="relative flex items-center gap-0.5 pl-1">
+    <li
+      className="flex min-h-20 items-center gap-3 border-b border-border py-4 pr-3 pl-5 last:border-b-0"
+      style={depth > 0 ? { paddingLeft: `${1.25 + depth * 1.5}rem` } : undefined}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1">
+          {id ? (
             <Link
-              href={`/study?deckId=${encodeURIComponent(id)}`}
-              title="Study now"
-              aria-label={`Study ${title}`}
-              className="hidden rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 sm:inline-flex"
+              href={`/study?deckId=${encodedId}`}
+              title={title}
+              className="truncate rounded-md text-base font-medium outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
             >
-              <Play className="size-3.5" />
+              {label}
             </Link>
-            <button
-              type="button"
-              onClick={onAddCard}
-              title="Add card"
-              aria-label={`Add card to ${title}`}
-              className="hidden rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 cursor-pointer sm:inline-flex"
+          ) : (
+            <span className="truncate text-base font-medium">{label}</span>
+          )}
+          {hasChildren && (
+            <IconButton
+              size="small"
+              onClick={onToggleCollapse}
+              aria-expanded={!isCollapsed}
+              aria-label={isCollapsed ? `Show subdecks of ${label}` : `Hide subdecks of ${label}`}
             >
-              <Plus className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMenuOpen((o) => !o)}
-              onBlur={() => setTimeout(() => setMenuOpen(false), 150)}
-              aria-label={`Actions for ${title}`}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <MoreHorizontal className="size-4" />
-            </button>
-
-            {menuOpen && (
-              <div className="absolute right-0 top-9 z-30 w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
-                <Link
-                  href={`/study?deckId=${encodeURIComponent(id)}`}
-                  className="flex items-center gap-2 rounded px-2.5 py-1.5 text-xs hover:bg-accent"
-                >
-                  <Play className="size-3.5" /> Study Now
-                </Link>
-                <Link
-                  href={`/quiz?deckId=${encodeURIComponent(id)}`}
-                  className="flex items-center gap-2 rounded px-2.5 py-1.5 text-xs hover:bg-accent"
-                >
-                  <HelpCircle className="size-3.5 text-blue-500" /> Quiz Mode
-                </Link>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onCram();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <Zap className="size-3.5 text-amber-500" /> Custom Study / Cram
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onAddCard();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <Plus className="size-3.5" /> Add Card
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onOcclusion();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <ImageIcon className="size-3.5" /> Image Occlusion
-                </button>
-                <Link
-                  href={`/browse?deckId=${encodeURIComponent(id)}`}
-                  className="flex items-center gap-2 rounded px-2.5 py-1.5 text-xs hover:bg-accent"
-                >
-                  <Search className="size-3.5" /> Browse Cards
-                </Link>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onShare();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <Share2 className="size-3.5" /> Share Deck
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onSettings();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <Settings2 className="size-3.5" /> Deck Options
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onExportApkg();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <Download className="size-3.5" /> Export Anki (.apkg)
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onExportCsv();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <Download className="size-3.5" /> Export CSV
-                </button>
-                <div className="my-1 border-t border-border" />
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onReset();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                >
-                  <RotateCcw className="size-3.5" /> Reset Progress
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setMenuOpen(false);
-                    onDelete();
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs text-destructive hover:bg-destructive/10 cursor-pointer"
-                >
-                  <Trash2 className="size-3.5" /> Delete Deck
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <span className="inline-block w-7" />
-        )}
+              {isCollapsed ? (
+                <ChevronRightIcon fontSize="small" />
+              ) : (
+                <ExpandMoreIcon fontSize="small" />
+              )}
+            </IconButton>
+          )}
+        </div>
+        <div className="mt-0.5 text-sm text-muted-foreground">
+          <StudySummary counts={counts} />
+        </div>
       </div>
-    </div>
+
+      {id && (
+        <div className="flex shrink-0 items-center gap-1">
+          {hasWork && (
+            <Button
+              variant="tonal"
+              component={Link}
+              href={`/study?deckId=${encodedId}`}
+              aria-label={`Study ${title}`}
+            >
+              Study
+            </Button>
+          )}
+          {counts.totalCount === 0 && (
+            <Button variant="tonal" onClick={onAddCard} aria-label={`Add cards to ${title}`}>
+              Add cards
+            </Button>
+          )}
+          <IconButton
+            onClick={(e) => setAnchorEl(e.currentTarget)}
+            aria-haspopup="menu"
+            aria-expanded={anchorEl !== null}
+            aria-label={`More actions for ${title}`}
+          >
+            <MoreVertIcon />
+          </IconButton>
+          <Menu
+            anchorEl={anchorEl}
+            open={anchorEl !== null}
+            onClose={closeMenu}
+            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+            transformOrigin={{ vertical: "top", horizontal: "right" }}
+          >
+            <MenuItem onClick={() => select(onAddCard)}>Add card</MenuItem>
+            <MenuItem component={Link} href={`/browse?deckId=${encodedId}`} onClick={closeMenu}>
+              View cards
+            </MenuItem>
+            <MenuItem component={Link} href={`/quiz?deckId=${encodedId}`} onClick={closeMenu}>
+              Quiz
+            </MenuItem>
+            <MenuItem onClick={() => select(onCram)}>Custom study</MenuItem>
+            <MenuItem onClick={() => select(onShare)}>Share or export</MenuItem>
+            <MenuItem onClick={() => select(onSettings)}>Deck options</MenuItem>
+          </Menu>
+        </div>
+      )}
+    </li>
   );
 }

@@ -4,8 +4,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowLeft, CheckCircle2, RotateCcw, Volume2, XCircle } from "lucide-react";
-import { Button } from "./ui/button";
+import Button from "@mui/material/Button";
+import ButtonBase from "@mui/material/ButtonBase";
+import IconButton from "@mui/material/IconButton";
+import LinearProgress from "@mui/material/LinearProgress";
+import Paper from "@mui/material/Paper";
+import Typography from "@mui/material/Typography";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import CancelIcon from "@mui/icons-material/CancelOutlined";
+import CheckCircleIcon from "@mui/icons-material/CheckCircleOutlined";
+import ReplayIcon from "@mui/icons-material/Replay";
+import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
+import { Kbd, PageMessage } from "./common";
+import { SessionSkeleton } from "./skeletons";
 import MarkdownContent from "./MarkdownContent";
 import { db } from "@/lib/db/database";
 import { buildQuizQuestions, type QuizQuestion } from "@/lib/srs/quiz";
@@ -122,135 +133,140 @@ export default function QuizSession() {
   }, [questions, currentIdx, selectedIdx]);
 
   if (!data || questions === null) {
-    return (
-      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Preparing quiz…
-      </div>
-    );
+    return <SessionSkeleton />;
   }
 
   if (questions.length === 0) {
     return (
-      <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">
-        <h1 className="text-lg font-semibold">Not enough cards for a quiz</h1>
-        <p className="text-sm text-muted-foreground">
-          Quiz mode uses Basic and Type-in cards with both Front and Back populated. Add a couple of cards first.
-        </p>
-        <Button asChild>
-          <Link href="/">Back to Decks</Link>
-        </Button>
-      </div>
+      <PageMessage
+        title="Not enough cards for a quiz"
+        action={
+          <Button variant="contained" component={Link} href="/">
+            Back to decks
+          </Button>
+        }
+      >
+        Quiz mode uses Basic and Type-in cards with both Front and Back populated. Add a couple of
+        cards first.
+      </PageMessage>
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-5">
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-3 pb-4 sm:px-6">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="sm" asChild className="px-2">
-            <Link href="/">
-              <ArrowLeft className="size-4" />
-            </Link>
-          </Button>
-          <h1 className="truncate text-base font-semibold sm:text-lg">
-            Quiz: {data.deck?.title ?? "All Decks"}
-          </h1>
+        <div className="flex min-w-0 items-center gap-1">
+          <IconButton component={Link} href="/" aria-label="Back to decks" edge="start">
+            <ArrowBackIcon />
+          </IconButton>
+          <Typography variant="h2" component="h1" noWrap>
+            Quiz: {data.deck?.title ?? "All decks"}
+          </Typography>
         </div>
         {!finished && (
-          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+          <span className="shrink-0 text-sm font-medium text-muted-foreground tabular-nums">
             {currentIdx + 1} / {questions.length}
           </span>
         )}
       </div>
 
-      {/* Progress bar */}
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full bg-primary transition-all"
-          style={{ width: `${finished ? 100 : progressPct}%` }}
-        />
-      </div>
+      <LinearProgress
+        variant="determinate"
+        value={finished ? 100 : progressPct}
+        aria-label="Quiz progress"
+      />
 
       {finished ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl border border-border bg-card p-8 text-center shadow-xs">
-          <div className="text-4xl font-extrabold tabular-nums">
+        <Paper
+          variant="outlined"
+          className="flex flex-1 flex-col items-center justify-center gap-5 p-8 text-center"
+        >
+          <div className="text-5xl font-medium tabular-nums">
             {Math.round((correctCount / questions.length) * 100)}%
           </div>
-          <div className="text-sm text-muted-foreground">
-            You answered <strong>{correctCount}</strong> of <strong>{questions.length}</strong> correctly.
-          </div>
+          <Typography variant="body2" color="textSecondary">
+            You answered <strong>{correctCount}</strong> of <strong>{questions.length}</strong>{" "}
+            correctly.
+          </Typography>
           <div className="flex flex-wrap justify-center gap-2">
             {missedCards.length > 0 && (
-              <Button onClick={() => handleRestart(true)}>
-                <RotateCcw className="size-4" /> Retry Missed ({missedCards.length})
+              <Button
+                variant="contained"
+                startIcon={<ReplayIcon />}
+                onClick={() => handleRestart(true)}
+              >
+                Retry missed ({missedCards.length})
               </Button>
             )}
-            <Button variant="outline" onClick={() => handleRestart(false)}>
-              New Quiz
+            <Button variant="tonal" onClick={() => handleRestart(false)}>
+              New quiz
             </Button>
-            <Button variant="secondary" asChild>
-              <Link href="/">Back to Decks</Link>
+            <Button component={Link} href="/">
+              Back to decks
             </Button>
           </div>
-        </div>
+        </Paper>
       ) : (
         currentQ && (
           <div className="flex flex-1 flex-col gap-4">
-            <div className="relative rounded-2xl border border-border bg-card px-6 py-8 text-center shadow-sm">
+            <Paper variant="outlined" className="relative rounded-2xl px-12 py-10 text-center">
               {isTtsSupported() && (
-                <button
-                  type="button"
+                <IconButton
                   onClick={() => speakText(currentQ.prompt)}
                   title="Read aloud (V)"
-                  className="absolute right-3 top-3 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                  aria-label="Read aloud"
+                  className="absolute top-2 right-2"
                 >
-                  <Volume2 className="size-4" />
-                </button>
+                  <VolumeUpIcon />
+                </IconButton>
               )}
               <div className="text-lg sm:text-xl">
                 <MarkdownContent content={currentQ.prompt} />
               </div>
-            </div>
+            </Paper>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {currentQ.options.map((opt, idx) => {
                 const isSelected = selectedIdx === idx;
                 const isCorrect = opt.isCorrect;
                 const showResult = selectedIdx !== null;
                 return (
-                  <button
+                  <ButtonBase
                     key={idx}
-                    type="button"
                     disabled={showResult}
                     onClick={() => handleSelect(idx)}
                     className={cn(
-                      "flex items-start gap-3 rounded-xl border p-4 text-left text-sm transition-colors cursor-pointer disabled:cursor-default",
-                      !showResult && "border-border bg-card hover:bg-accent",
-                      showResult && isCorrect && "border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
-                      showResult && isSelected && !isCorrect && "border-red-500 bg-red-500/15 text-red-700 dark:text-red-300",
-                      showResult && !isSelected && !isCorrect && "border-border bg-card opacity-50"
+                      "flex items-start justify-start gap-3 rounded-xl border p-4 text-left text-sm transition-colors",
+                      !showResult && "border-outline bg-card hover:bg-muted",
+                      showResult && isCorrect && "border-good bg-good/10 text-good",
+                      showResult && isSelected && !isCorrect && "border-again bg-again/10 text-again",
+                      showResult && !isSelected && !isCorrect && "border-border bg-card opacity-60"
                     )}
                   >
-                    <kbd className="mt-0.5 shrink-0 rounded border border-current/25 px-1.5 py-0.5 font-mono text-[11px] font-semibold">
-                      {idx + 1}
-                    </kbd>
+                    <Kbd className="mt-0.5 shrink-0">{idx + 1}</Kbd>
                     <div className="min-w-0 flex-1">
                       <MarkdownContent content={opt.text} />
                     </div>
                     {showResult && isCorrect && (
-                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <CheckCircleIcon fontSize="small" titleAccess="Correct answer" />
                     )}
                     {showResult && isSelected && !isCorrect && (
-                      <XCircle className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
+                      <CancelIcon fontSize="small" titleAccess="Your answer, incorrect" />
                     )}
-                  </button>
+                  </ButtonBase>
                 );
               })}
             </div>
 
             {selectedIdx !== null && (
-              <Button size="lg" className="mt-auto w-full" onClick={handleNext}>
-                {currentIdx + 1 >= questions.length ? "View Results" : "Next Question"}
+              <Button
+                variant="contained"
+                size="large"
+                fullWidth
+                className="mt-auto h-14 text-base"
+                onClick={handleNext}
+              >
+                {currentIdx + 1 >= questions.length ? "View results" : "Next question"}
               </Button>
             )}
           </div>

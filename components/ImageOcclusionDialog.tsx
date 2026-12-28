@@ -1,30 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Trash2, Upload } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import TextField from "@mui/material/TextField";
+import DeleteIcon from "@mui/icons-material/DeleteOutlined";
+import AddPhotoIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
+import AppDialog from "./AppDialog";
+import SelectField from "./SelectField";
 import { createCard, saveMediaBlob } from "@/lib/db/database";
 import type { OcclusionBox } from "@/lib/db/types";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { cn } from "@/lib/utils";
+
+type HideMode = "one" | "all";
+
+const HIDE_MODE_OPTIONS: Array<{ value: HideMode; label: string }> = [
+  { value: "one", label: "Hide one, guess one" },
+  { value: "all", label: "Hide all, guess one" },
+];
 
 export default function ImageOcclusionDialog() {
   const isOpen = useAppStore((s) => s.isOcclusionOpen);
@@ -38,7 +33,7 @@ export default function ImageOcclusionDialog() {
   const [deckId, setDeckId] = useState("");
   const [title, setTitle] = useState("");
   const [tagsText, setTagsText] = useState("");
-  const [hideMode, setHideMode] = useState<"one" | "all">("one");
+  const [hideMode, setHideMode] = useState<HideMode>("one");
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [boxes, setBoxes] = useState<OcclusionBox[]>([]);
@@ -189,197 +184,159 @@ export default function ImageOcclusionDialog() {
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="flex max-h-[92vh] w-[95vw] !max-w-4xl flex-col gap-3 overflow-hidden p-4">
-        <DialogHeader>
-          <DialogTitle>Image Occlusion</DialogTitle>
-          <DialogDescription>
-            Upload a diagram, drag rectangles over labels to hide them, and generate one flashcard per box.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">Deck</Label>
-            <Select value={deckId} onValueChange={setDeckId}>
-              <SelectTrigger className="w-48">
-                <SelectValue placeholder="Choose deck" />
-              </SelectTrigger>
-              <SelectContent>
-                {decks.map((d) => (
-                  <SelectItem key={d.id} value={d.id}>
-                    {d.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex flex-1 min-w-[160px] flex-col gap-1">
-            <Label htmlFor="occ-title" className="text-xs">
-              Prompt (Front header)
-            </Label>
-            <Input
-              id="occ-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Label the highlighted part"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">Hide Mode</Label>
-            <Select value={hideMode} onValueChange={(v) => setHideMode(v as "one" | "all")}>
-              <SelectTrigger className="w-44">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="one">Hide One, Guess One</SelectItem>
-                <SelectItem value="all">Hide All, Guess One</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto pr-1">
-          {!previewUrl ? (
-            <label className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/30 py-14 text-center cursor-pointer hover:bg-muted/50 transition-colors">
-              <Upload className="size-7 text-muted-foreground" />
-              <span className="text-sm font-medium">Click to upload a diagram or image</span>
-              <span className="text-xs text-muted-foreground">PNG, JPG, WebP, SVG — stored offline in IndexedDB</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleFile(f);
-                }}
-              />
-            </label>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div className="flex flex-col items-center gap-2 md:col-span-2">
-                <div
-                  ref={stageRef}
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  className="relative inline-block cursor-crosshair select-none overflow-hidden rounded-lg border border-border bg-muted/20 touch-none"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewUrl}
-                    alt="Occlusion source"
-                    draggable={false}
-                    className="block max-h-[340px] w-auto max-w-full object-contain"
-                  />
-                  {[...boxes, ...(draftBox ? [draftBox] : [])].map((b, i) => (
-                    <div
-                      key={b.id}
-                      style={{
-                        left: `${b.x}%`,
-                        top: `${b.y}%`,
-                        width: `${b.w}%`,
-                        height: `${b.h}%`,
-                      }}
-                      className={cn(
-                        "pointer-events-none absolute flex items-center justify-center rounded-[2px] border-2 text-[10px] font-bold",
-                        b.id === "draft"
-                          ? "border-blue-500 bg-blue-500/25 text-blue-900"
-                          : "border-red-600 bg-amber-400/80 text-slate-900"
-                      )}
-                    >
-                      {b.id !== "draft" && i + 1}
-                    </div>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Drag on the image to draw boxes. Each box becomes a card.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span>Occlusion Boxes ({boxes.length})</span>
-                  {boxes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setBoxes([])}
-                      className="text-muted-foreground hover:text-destructive cursor-pointer"
-                    >
-                      Clear all
-                    </button>
-                  )}
-                </div>
-                <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
-                  {boxes.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-muted-foreground">
-                      Draw your first box on the image.
-                    </p>
-                  ) : (
-                    boxes.map((b, idx) => (
-                      <div key={b.id} className="flex items-center gap-1.5">
-                        <span className="w-5 text-center text-xs font-bold text-muted-foreground">
-                          {idx + 1}
-                        </span>
-                        <Input
-                          value={b.label ?? ""}
-                          onChange={(e) =>
-                            setBoxes((prev) =>
-                              prev.map((item) =>
-                                item.id === b.id ? { ...item, label: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder="Label (optional)"
-                          className="h-7 bg-card text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setBoxes((prev) => prev.filter((item) => item.id !== b.id))}
-                          className="rounded p-1 text-muted-foreground hover:bg-destructive/15 hover:text-destructive cursor-pointer"
-                          aria-label="Delete box"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="mt-auto flex flex-col gap-1 pt-2">
-                  <Label htmlFor="occ-tags" className="text-xs">
-                    Tags (comma/space separated)
-                  </Label>
-                  <Input
-                    id="occ-tags"
-                    value={tagsText}
-                    onChange={(e) => setTagsText(e.target.value)}
-                    placeholder="anatomy exam"
-                    className="h-7 bg-card text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <DialogFooter className="border-t border-border pt-3">
-          <Button type="button" variant="outline" onClick={closeDialog}>
-            Cancel
-          </Button>
+    <AppDialog
+      open={isOpen}
+      onClose={closeDialog}
+      title="Image occlusion"
+      description="Upload a diagram, drag rectangles over the labels to hide, and get one flashcard per box."
+      maxWidth="md"
+      fullScreenOnMobile
+      actions={
+        <>
+          <Button onClick={closeDialog}>Cancel</Button>
           <Button
-            type="button"
+            variant="contained"
             disabled={saving || !deckId || !mediaFile || boxes.length === 0}
             onClick={() => void handleGenerate()}
           >
             {saving
               ? "Generating…"
-              : `Generate ${boxes.length} ${boxes.length === 1 ? "Card" : "Cards"}`}
+              : `Generate ${boxes.length} ${boxes.length === 1 ? "card" : "cards"}`}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <SelectField
+          id="occ-deck"
+          label="Deck"
+          value={deckId}
+          onChange={setDeckId}
+          options={decks.map((d) => ({ value: d.id, label: d.title }))}
+        />
+        <TextField
+          id="occ-title"
+          label="Prompt shown on the front"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <SelectField
+          id="occ-hide-mode"
+          label="Hide mode"
+          value={hideMode}
+          onChange={setHideMode}
+          options={HIDE_MODE_OPTIONS}
+        />
+      </div>
+
+      {!previewUrl ? (
+        <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-outline bg-muted py-14 text-center outline-offset-2 transition-colors focus-within:outline-2 focus-within:outline-primary hover:bg-accent">
+          <AddPhotoIcon fontSize="large" className="text-muted-foreground" />
+          <span className="text-sm font-medium">Choose a diagram or image</span>
+          <span className="text-xs text-muted-foreground">
+            PNG, JPG, WebP or SVG
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleFile(f);
+            }}
+          />
+        </label>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="flex flex-col items-center gap-2 md:col-span-2">
+            <div
+              ref={stageRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              className="relative inline-block cursor-crosshair select-none overflow-hidden rounded-lg border border-border bg-muted touch-none"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewUrl}
+                alt="Occlusion source"
+                draggable={false}
+                className="block max-h-[340px] w-auto max-w-full object-contain"
+              />
+              {[...boxes, ...(draftBox ? [draftBox] : [])].map((b, i) => (
+                <div
+                  key={b.id}
+                  style={{
+                    left: `${b.x}%`,
+                    top: `${b.y}%`,
+                    width: `${b.w}%`,
+                    height: `${b.h}%`,
+                  }}
+                  className={cn(
+                    "pointer-events-none absolute flex items-center justify-center rounded-[2px] border-2 text-xs font-bold",
+                    b.id === "draft"
+                      ? "border-easy bg-easy/25"
+                      : "border-on-brand bg-brand/85 text-on-brand"
+                  )}
+                >
+                  {b.id !== "draft" && i + 1}
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Drag on the image to draw boxes. Each box becomes a card.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <div className="flex min-h-8 items-center justify-between text-sm font-medium">
+              <span>Boxes ({boxes.length})</span>
+              {boxes.length > 0 && (
+                <Button size="small" onClick={() => setBoxes([])}>
+                  Clear all
+                </Button>
+              )}
+            </div>
+            <div className="flex max-h-56 flex-col gap-3 overflow-y-auto pt-2">
+              {boxes.length === 0 ? (
+                <p className="py-4 text-center text-xs text-muted-foreground">
+                  Draw your first box on the image.
+                </p>
+              ) : (
+                boxes.map((b, idx) => (
+                  <div key={b.id} className="flex items-center gap-1">
+                    <TextField
+                      label={`Box ${idx + 1} label (optional)`}
+                      value={b.label ?? ""}
+                      onChange={(e) =>
+                        setBoxes((prev) =>
+                          prev.map((item) =>
+                            item.id === b.id ? { ...item, label: e.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                    <IconButton
+                      size="small"
+                      onClick={() => setBoxes((prev) => prev.filter((item) => item.id !== b.id))}
+                      aria-label={`Delete box ${idx + 1}`}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </div>
+                ))
+              )}
+            </div>
+            <TextField
+              id="occ-tags"
+              label="Tags"
+              value={tagsText}
+              onChange={(e) => setTagsText(e.target.value)}
+              helperText="Separate with commas or spaces"
+            />
+          </div>
+        </div>
+      )}
+    </AppDialog>
   );
 }

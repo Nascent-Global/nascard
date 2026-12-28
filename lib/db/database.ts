@@ -592,40 +592,61 @@ export async function resetAllData(): Promise<Profile> {
   return ensureDefaultProfile();
 }
 
-export async function exportDatabasePayload(): Promise<BackupPayload> {
-  const [profiles, decks, cards, reviews] = await Promise.all([
-    db.profiles.toArray(),
-    db.decks.toArray(),
-    db.cards.toArray(),
-    db.reviews.toArray(),
-  ]);
-  return {
-    version: 1,
-    app: "nascard",
-    exportedAt: new Date().toISOString(),
-    profiles,
-    decks,
-    cards,
-    reviews,
-  };
+export async function exportDatabase(): Promise<{ payload: BackupPayload; media: MediaAsset[] }> {
+  // One transaction, so the backup is a consistent snapshot
+  return db.transaction(
+    "r",
+    [db.profiles, db.decks, db.cards, db.reviews, db.media, db.savedPresets],
+    async () => {
+      const [profiles, decks, cards, reviews, savedPresets, media] = await Promise.all([
+        db.profiles.toArray(),
+        db.decks.toArray(),
+        db.cards.toArray(),
+        db.reviews.toArray(),
+        db.savedPresets.toArray(),
+        db.media.toArray(),
+      ]);
+      const payload: BackupPayload = {
+        version: 1,
+        app: "nascard",
+        exportedAt: new Date().toISOString(),
+        profiles,
+        decks,
+        cards,
+        reviews,
+        savedPresets,
+      };
+      return { payload, media };
+    }
+  );
 }
 
-export async function restoreDatabasePayload(
+/** `media` is null for old backups without images and audio. Stored files are then left alone. */
+export async function restoreDatabase(
   payload: BackupPayload,
+  media: MediaAsset[] | null,
   mode: "replace" | "merge"
 ): Promise<void> {
-  await db.transaction("rw", db.profiles, db.decks, db.cards, db.reviews, async () => {
-    if (mode === "replace") {
-      await db.reviews.clear();
-      await db.cards.clear();
-      await db.decks.clear();
-      await db.profiles.clear();
+  await db.transaction(
+    "rw",
+    [db.profiles, db.decks, db.cards, db.reviews, db.media, db.savedPresets],
+    async () => {
+      if (mode === "replace") {
+        await db.reviews.clear();
+        await db.cards.clear();
+        await db.decks.clear();
+        await db.profiles.clear();
+        await db.savedPresets.clear();
+        if (media) await db.media.clear();
+      }
+      if (payload.profiles.length > 0) await db.profiles.bulkPut(payload.profiles);
+      if (payload.decks.length > 0) await db.decks.bulkPut(payload.decks);
+      if (payload.cards.length > 0) await db.cards.bulkPut(payload.cards);
+      if (payload.reviews.length > 0) await db.reviews.bulkPut(payload.reviews);
+      if (payload.savedPresets?.length) await db.savedPresets.bulkPut(payload.savedPresets);
+      if (media?.length) await db.media.bulkPut(media);
     }
-    if (payload.profiles.length > 0) await db.profiles.bulkPut(payload.profiles);
-    if (payload.decks.length > 0) await db.decks.bulkPut(payload.decks);
-    if (payload.cards.length > 0) await db.cards.bulkPut(payload.cards);
-    if (payload.reviews.length > 0) await db.reviews.bulkPut(payload.reviews);
-  });
+  );
 }
 
 export async function seedSampleDeck(profileId: string): Promise<Deck> {

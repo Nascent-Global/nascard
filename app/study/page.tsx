@@ -1,15 +1,10 @@
 import { Suspense } from "react";
 import StudySession from "@/components/StudySession";
+import { SessionSkeleton } from "@/components/skeletons";
 
 export default function StudyPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-          Loading study session…
-        </div>
-      }
-    >
+    <Suspense fallback={<SessionSkeleton />}>
       <StudySession />
     </Suspense>
   );

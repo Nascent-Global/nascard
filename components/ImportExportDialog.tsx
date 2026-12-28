@@ -1,51 +1,66 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, Upload } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import LinearProgress from "@mui/material/LinearProgress";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
+import Tab from "@mui/material/Tab";
+import Tabs from "@mui/material/Tabs";
+import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
+import AppDialog from "./AppDialog";
+import Disclosure from "./Disclosure";
+import SelectField from "./SelectField";
+import { FilePickerButton } from "./common";
+import { confirmAction } from "@/store/confirmStore";
 import { useAppStore, type ImportExportTab } from "@/store/appStore";
+import { createBackup } from "./logic/handleKeyboard";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import {
   createDeck,
   db,
   ensureDefaultProfile,
-  exportDatabasePayload,
   importSharedDeckPayload,
-  restoreDatabasePayload,
+  restoreDatabase,
 } from "@/lib/db/database";
-import { formatBackupFilename, parseBackupJson } from "@/lib/io/backup";
+import { parseBackupJson, parseBackupZip, type ParsedBackup } from "@/lib/io/backup";
+import { saveFile } from "@/lib/io/saveFile";
 import { parseSharedDeckJson } from "@/lib/io/shareDeck";
 import { parseApkgFile } from "@/lib/io/apkg";
 import {
-  downloadBlobFile,
   exportDeckToApkg,
   formatApkgFilename,
 } from "@/lib/io/apkgExport";
 import {
-  downloadTextFile,
   mapRowsToCards,
   parseDelimited,
   serializeCardsToCsv,
   type Delimiter,
 } from "@/lib/io/csv";
 import { createInitialCardFields } from "@/lib/srs/sm2";
-import type { BackupPayload, SharedDeckPayload } from "@/lib/db/types";
+import type { SharedDeckPayload } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
+
+type ExportFormat = "apkg" | "csv" | "tsv";
+
+const EXPORT_FORMATS: Array<{ value: ExportFormat; label: string }> = [
+  { value: "apkg", label: "Anki (.apkg)" },
+  { value: "csv", label: "Spreadsheet (.csv)" },
+  { value: "tsv", label: "Tab-separated (.tsv)" },
+];
+
+const NEW_DECK = "new";
+
+const DELIMITER_OPTIONS: Array<{ value: Delimiter | "auto"; label: string }> = [
+  { value: "auto", label: "Auto-detect" },
+  { value: ",", label: "Comma (,)" },
+  { value: "\t", label: "Tab (TSV)" },
+  { value: ";", label: "Semicolon (;)" },
+];
 
 export default function ImportExportDialog() {
   const isOpen = useAppStore((s) => s.isImportExportOpen);
@@ -59,48 +74,54 @@ export default function ImportExportDialog() {
 
   const [tab, setTab] = useState<ImportExportTab>(initialTab);
 
-  // Backup state
-  const [parsedBackup, setParsedBackup] = useState<BackupPayload | null>(null);
-  const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
-  const [backupError, setBackupError] = useState<string | null>(null);
-
-  // Single-deck JSON import state
-  const [parsedDeck, setParsedDeck] = useState<SharedDeckPayload | null>(null);
-  const [deckJsonError, setDeckJsonError] = useState<string | null>(null);
-
-  // .apkg import state
+  const [importError, setImportError] = useState<string | null>(null);
+  const [isPasting, setIsPasting] = useState(false);
   const [apkgImporting, setApkgImporting] = useState(false);
-  const [apkgError, setApkgError] = useState<string | null>(null);
-  const [apkgSummary, setApkgSummary] = useState<string | null>(null);
 
-  // CSV Import state
+  // What the chosen file turned out to be
+  const [parsedBackup, setParsedBackup] = useState<ParsedBackup | null>(null);
+  const [parsedDeck, setParsedDeck] = useState<SharedDeckPayload | null>(null);
   const [csvText, setCsvText] = useState("");
+
+  const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
+
+  // CSV options
   const [csvDelimiter, setCsvDelimiter] = useState<Delimiter | "auto">("auto");
-  const [targetDeckId, setTargetDeckId] = useState("");
+  const [chosenDeckId, setChosenDeckId] = useState("");
+  const [newDeckTitle, setNewDeckTitle] = useState("Imported cards");
   const [frontIndex, setFrontIndex] = useState(0);
   const [backIndex, setBackIndex] = useState(1);
   const [tagsIndex, setTagsIndex] = useState<string>("none");
   const [skipHeader, setSkipHeader] = useState(true);
-  const [csvError, setCsvError] = useState<string | null>(null);
 
-  // CSV Export state
+  // Export options
   const [exportDeckId, setExportDeckId] = useState<string>("all");
+  const [exportFormat, setExportFormat] = useState<ExportFormat>("apkg");
+
+  const targetDeckId =
+    chosenDeckId === NEW_DECK || decks.some((d) => d.id === chosenDeckId)
+      ? chosenDeckId
+      : decks[0]?.id ?? NEW_DECK;
+
+  const clearImport = () => {
+    setImportError(null);
+    setIsPasting(false);
+    setParsedBackup(null);
+    setParsedDeck(null);
+    setCsvText("");
+    setCsvDelimiter("auto");
+    setFrontIndex(0);
+    setBackIndex(1);
+    setRestoreMode("merge");
+    setNewDeckTitle("Imported cards");
+  };
 
   useEffect(() => {
     if (isOpen) {
       setTab(initialTab);
-      setBackupError(null);
-      setDeckJsonError(null);
-      setApkgError(null);
-      setApkgSummary(null);
-      setCsvError(null);
-      setParsedBackup(null);
-      setParsedDeck(null);
-      if (decks.length > 0 && !decks.some((d) => d.id === targetDeckId)) {
-        setTargetDeckId(decks[0].id);
-      }
+      clearImport();
     }
-  }, [isOpen, initialTab, decks, targetDeckId]);
+  }, [isOpen, initialTab]);
 
   const parsedCsv = useMemo(() => {
     if (!csvText.trim()) return null;
@@ -113,51 +134,72 @@ export default function ImportExportDialog() {
   }, [parsedCsv]);
 
   useEffect(() => {
-    if (columnCount >= 3 && tagsIndex === "none") {
-      setTagsIndex("2");
-    } else if (columnCount < 3 && tagsIndex !== "none") {
-      setTagsIndex("none");
-    }
-  }, [columnCount, tagsIndex]);
+    setTagsIndex(columnCount >= 3 ? "2" : "none");
+  }, [columnCount]);
 
-  const handleExportBackup = async () => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    clearImport();
+
     try {
-      const payload = await exportDatabasePayload();
-      downloadTextFile(
-        formatBackupFilename(),
-        JSON.stringify(payload, null, 2),
-        "application/json"
-      );
-      toast("Full JSON backup exported", "success");
+      const name = file.name.toLowerCase();
+      if (name.endsWith(".apkg")) {
+        await importApkg(file);
+      } else if (name.endsWith(".zip")) {
+        const res = await parseBackupZip(file);
+        if (res.ok) setParsedBackup(res);
+        else setImportError(res.error);
+      } else if (name.endsWith(".json")) {
+        readJson(await file.text());
+      } else {
+        setNewDeckTitle(file.name.replace(/\.[^.]+$/, "").slice(0, 100) || "Imported cards");
+        const text = await file.text();
+        if (text.trim()) setCsvText(text);
+        else setImportError("This file is empty.");
+      }
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Export failed", "error");
+      setImportError(err instanceof Error ? err.message : "Could not read this file");
+    } finally {
+      // Lets the same file be chosen again
+      input.value = "";
     }
   };
 
-  const handleBackupFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    setBackupError(null);
-    setParsedBackup(null);
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    const res = parseBackupJson(text);
-    if (!res.ok) {
-      setBackupError(res.error);
-      return;
+  const readJson = (text: string) => {
+    let isBackup = false;
+    try {
+      const json: unknown = JSON.parse(text);
+      isBackup = typeof json === "object" && json !== null && "profiles" in json;
+    } catch {
+      // The parser below reports invalid JSON
     }
-    setParsedBackup(res.payload);
+    if (isBackup) {
+      const res = parseBackupJson(text);
+      if (res.ok) setParsedBackup(res);
+      else setImportError(res.error);
+    } else {
+      const res = parseSharedDeckJson(text);
+      if (res.ok) setParsedDeck(res.payload);
+      else setImportError(res.error);
+    }
   };
 
   const handleRestore = async () => {
     if (!parsedBackup) return;
-    if (
-      restoreMode === "replace" &&
-      !window.confirm("Replace ALL existing profiles, decks, cards, and history with this backup?")
-    ) {
-      return;
+    if (restoreMode === "replace") {
+      const confirmed = await confirmAction({
+        title: "Replace all data?",
+        message:
+          "Every existing profile, deck, card and review will be deleted and replaced with this backup. This cannot be undone.",
+        confirmLabel: "Replace everything",
+        destructive: true,
+      });
+      if (!confirmed) return;
     }
     try {
-      await restoreDatabasePayload(parsedBackup, restoreMode);
+      await restoreDatabase(parsedBackup.payload, parsedBackup.media, restoreMode);
       const firstProfile = await ensureDefaultProfile();
       const stillExists = useAppStore.getState().activeProfileId
         ? await db.profiles.get(useAppStore.getState().activeProfileId!)
@@ -166,28 +208,14 @@ export default function ImportExportDialog() {
         setActiveProfileId(firstProfile.id);
       }
       toast(
-        `Restored ${parsedBackup.cards.length} cards (${restoreMode} mode)`,
+        `Restored ${parsedBackup.payload.cards.length} cards`,
         "success"
       );
       setParsedBackup(null);
       closeDialog();
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : "Restore failed");
+      setImportError(err instanceof Error ? err.message : "Restore failed");
     }
-  };
-
-  const handleDeckJsonChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    setDeckJsonError(null);
-    setParsedDeck(null);
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    const res = parseSharedDeckJson(text);
-    if (!res.ok) {
-      setDeckJsonError(res.error);
-      return;
-    }
-    setParsedDeck(res.payload);
   };
 
   const handleImportSharedDeck = async () => {
@@ -198,20 +226,17 @@ export default function ImportExportDialog() {
       setParsedDeck(null);
       closeDialog();
     } catch (err) {
-      setDeckJsonError(err instanceof Error ? err.message : "Import failed");
+      setImportError(err instanceof Error ? err.message : "Import failed");
     }
   };
 
-  const handleApkgFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !profile) return;
-    setApkgError(null);
-    setApkgSummary(null);
+  const importApkg = async (file: File) => {
+    if (!profile) return;
     setApkgImporting(true);
     try {
       const parsed = await parseApkgFile(file);
       if (parsed.cards.length === 0) {
-        setApkgError("No cards could be extracted from this .apkg package.");
+        setImportError("No cards could be extracted from this .apkg package.");
         return;
       }
 
@@ -255,30 +280,17 @@ export default function ImportExportDialog() {
       const summary = `Imported ${parsed.cards.length} cards across ${parsed.deckNames.length} deck(s)${
         parsed.mediaCount > 0 ? ` and ${parsed.mediaCount} image(s)` : ""
       }.`;
-      setApkgSummary(summary);
       toast(summary, "success");
+      closeDialog();
     } catch (err) {
-      setApkgError(err instanceof Error ? err.message : "Failed to parse .apkg file");
+      setImportError(err instanceof Error ? err.message : "Failed to parse .apkg file");
     } finally {
       setApkgImporting(false);
-      e.target.value = "";
     }
-  };
-
-  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    setCsvText(text);
-    setCsvError(null);
   };
 
   const handleImportCsv = async () => {
     if (!profile || !parsedCsv) return;
-    if (!targetDeckId) {
-      setCsvError("Please create or select a target deck first.");
-      return;
-    }
     const mapped = mapRowsToCards(parsedCsv.rows, {
       frontIndex,
       backIndex,
@@ -286,31 +298,41 @@ export default function ImportExportDialog() {
       skipHeader,
     });
     if (mapped.length === 0) {
-      setCsvError("No valid rows found with both Front and Back populated.");
+      setImportError("No valid rows found with both Front and Back populated.");
       return;
     }
 
-    const base = Date.now();
-    await db.cards.bulkAdd(
-      mapped.map((m, i) => ({
-        id: crypto.randomUUID(),
-        profileId: profile.id,
-        deckId: targetDeckId,
-        question: m.question,
-        answer: m.answer,
-        tags: m.tags,
-        isStarred: false,
-        suspended: false,
-        cardType: "basic" as const,
-        ...createInitialCardFields(base + i),
-        createdAt: base + i,
-        updatedAt: base + i,
-      }))
-    );
+    try {
+      let deckId = targetDeckId;
+      if (deckId === NEW_DECK) {
+        const sameName = decks.find((d) => d.title.toLowerCase() === newDeckTitle.toLowerCase());
+        deckId =
+          sameName?.id ??
+          (await createDeck({ profileId: profile.id, title: newDeckTitle, description: "" })).id;
+      }
 
-    toast(`Imported ${mapped.length} cards`, "success");
-    setCsvText("");
-    closeDialog();
+      const base = Date.now();
+      await db.cards.bulkAdd(
+        mapped.map((m, i) => ({
+          id: crypto.randomUUID(),
+          profileId: profile.id,
+          deckId,
+          question: m.question,
+          answer: m.answer,
+          tags: m.tags,
+          isStarred: false,
+          suspended: false,
+          cardType: "basic" as const,
+          ...createInitialCardFields(base + i),
+          createdAt: base + i,
+          updatedAt: base + i,
+        }))
+      );
+      toast(`Imported ${mapped.length} cards`, "success");
+      closeDialog();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Import failed");
+    }
   };
 
   const handleExportCsv = async (delim: Delimiter) => {
@@ -332,420 +354,295 @@ export default function ImportExportDialog() {
     const ext = delim === "\t" ? "tsv" : "csv";
     const mime = delim === "\t" ? "text/tab-separated-values" : "text/csv";
 
-    downloadTextFile(
+    const saved = await saveFile(
       `${safeName || "nascard"}-cards.${ext}`,
       serializeCardsToCsv(cards, delim),
       mime
     );
-    toast(`Exported ${cards.length} cards to ${ext.toUpperCase()}`, "success");
+    if (saved) toast(`Exported ${cards.length} cards`, "success");
   };
 
-  const tabs: Array<[ImportExportTab, string]> = [
-    ["backup", "JSON Backup"],
-    ["deck-json", "Deck JSON"],
-    ["apkg", "Anki .apkg"],
-    ["csv-import", "CSV Import"],
-    ["csv-export", "CSV Export"],
-  ];
+  const handleExportApkg = async () => {
+    if (!profile) return;
+    const targetDecks =
+      exportDeckId === "all"
+        ? decks
+        : decks.filter((d) => d.id === exportDeckId);
+    const cards =
+      exportDeckId === "all"
+        ? await db.cards.where("profileId").equals(profile.id).toArray()
+        : await db.cards.where("deckId").equals(exportDeckId).toArray();
+    if (cards.length === 0) {
+      toast("No cards to export", "error");
+      return;
+    }
+    const blob = await exportDeckToApkg(targetDecks, cards);
+    const label =
+      exportDeckId === "all"
+        ? profile.name
+        : targetDecks[0]?.title ?? "deck";
+    const saved = await saveFile(formatApkgFilename(label), blob);
+    if (saved) toast(`Exported ${cards.length} cards`, "success");
+  };
+
+  const handleExport = async () => {
+    try {
+      if (exportFormat === "apkg") await handleExportApkg();
+      else await handleExportCsv(exportFormat === "tsv" ? "\t" : ",");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Export failed", "error");
+    }
+  };
+
+  const deckOptions = decks.map((d) => ({ value: d.id, label: d.title }));
+  const columnOptions = Array.from({ length: columnCount }, (_, idx) => ({
+    value: String(idx),
+    label: `Column ${idx + 1}`,
+  }));
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="flex max-h-[88vh] w-[95vw] !max-w-2xl flex-col gap-4 overflow-hidden">
-        <DialogHeader>
-          <DialogTitle>Import &amp; Export</DialogTitle>
-          <DialogDescription>
-            Back up your collection, import a friend&apos;s shared `.nascard.json` deck, import Anki `.apkg` packages, or use CSV/TSV.
-          </DialogDescription>
-        </DialogHeader>
+    <AppDialog
+      open={isOpen}
+      onClose={closeDialog}
+      title="Import & export"
+      fullScreenOnMobile
+    >
+      <Tabs
+        value={tab}
+        onChange={(_, next: ImportExportTab) => setTab(next)}
+        variant="fullWidth"
+        aria-label="Import or export"
+        className="shrink-0 border-b border-border"
+      >
+        <Tab value="import" label="Import" id="io-tab-import" aria-controls="io-panel" />
+        <Tab value="export" label="Export" id="io-tab-export" aria-controls="io-panel" />
+      </Tabs>
 
-        {/* Tabs */}
-        <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/60 p-1 text-xs sm:text-sm">
-          {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={cn(
-                "flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 font-medium cursor-pointer transition-colors",
-                tab === id
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 overflow-y-auto pr-1">
-          {tab === "backup" && (
-            <div className="flex flex-col gap-5">
-              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-4">
-                <h3 className="text-sm font-semibold">Create Full Backup</h3>
-                <p className="text-xs text-muted-foreground">
-                  Downloads all profiles, decks, cards, scheduling progress, and review history as a single JSON file.
-                </p>
-                <div>
-                  <Button onClick={() => void handleExportBackup()} size="sm">
-                    <Download className="size-4" /> Download JSON Backup
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
-                <h3 className="text-sm font-semibold">Restore from Backup</h3>
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={handleBackupFileChange}
-                  className="text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-accent cursor-pointer"
-                />
-                {backupError && <p className="text-sm text-destructive">{backupError}</p>}
-                {parsedBackup && (
-                  <div className="flex flex-col gap-3 rounded-md border border-border bg-card p-3 text-sm">
-                    <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                      <div>
-                        <span className="text-muted-foreground">Profiles:</span>{" "}
-                        <strong>{parsedBackup.profiles.length}</strong>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">Decks:</span>{" "}
-                        <strong>{parsedBackup.decks.length}</strong>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">Cards:</span>{" "}
-                        <strong>{parsedBackup.cards.length}</strong>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">Reviews:</span>{" "}
-                        <strong>{parsedBackup.reviews.length}</strong>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-4 text-xs">
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="radio"
-                          checked={restoreMode === "merge"}
-                          onChange={() => setRestoreMode("merge")}
-                        />
-                        <span>Merge (upsert by ID)</span>
-                      </label>
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="radio"
-                          checked={restoreMode === "replace"}
-                          onChange={() => setRestoreMode("replace")}
-                        />
-                        <span className="text-destructive">Replace all local data</span>
-                      </label>
-                    </div>
-                    <div>
-                      <Button size="sm" onClick={() => void handleRestore()}>
-                        <Upload className="size-4" /> Restore Backup
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {tab === "deck-json" && (
-            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
-              <h3 className="text-sm font-semibold">Import Shared Deck (`.nascard.json`)</h3>
-              <p className="text-xs text-muted-foreground">
-                Imports a single deck file shared by a friend into profile{" "}
-                <strong>{profile?.name ?? "Default"}</strong> with fresh New cards.
-              </p>
-              <input
-                type="file"
-                accept="application/json,.json"
-                onChange={handleDeckJsonChange}
-                className="text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-accent cursor-pointer"
-              />
-              {deckJsonError && <p className="text-sm text-destructive">{deckJsonError}</p>}
-              {parsedDeck && (
-                <div className="flex flex-col gap-2 rounded-md border border-border bg-card p-3 text-sm">
-                  <div className="font-semibold">{parsedDeck.deck.title}</div>
-                  {parsedDeck.deck.description && (
-                    <div className="text-xs text-muted-foreground">
-                      {parsedDeck.deck.description}
-                    </div>
-                  )}
-                  <div className="text-xs text-muted-foreground">
-                    Contains <strong>{parsedDeck.cards.length}</strong> card(s)
-                  </div>
-                  <div>
-                    <Button size="sm" onClick={() => void handleImportSharedDeck()}>
-                      <Upload className="size-4" /> Import Deck
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {tab === "apkg" && (
-            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
-              <h3 className="text-sm font-semibold">Import Anki Deck Package (`.apkg`)</h3>
-              <p className="text-xs text-muted-foreground">
-                Parses `.apkg` archives entirely in your browser (using local WASM SQLite). Imports basic &amp; cloze notes, preserves nested deck names (`::`), converts basic HTML to Markdown, and stores embedded images offline in IndexedDB.
-              </p>
-              <input
-                type="file"
-                accept=".apkg,application/zip"
+      <div
+        role="tabpanel"
+        id="io-panel"
+        aria-labelledby={`io-tab-${tab}`}
+        className="flex min-h-64 flex-col gap-5 pt-2"
+      >
+        {tab === "import" && (
+          <>
+            <Typography variant="body2" color="textSecondary">
+              Choose an Anki deck (.apkg), a Nascard deck (.json) or backup (.zip), or a spreadsheet
+              (.csv, .tsv).
+            </Typography>
+            <div className="flex flex-wrap items-center gap-2">
+              <FilePickerButton
+                label="Choose file"
+                accept=".apkg,.zip,.json,.csv,.tsv,.txt"
                 disabled={apkgImporting}
-                onChange={handleApkgFileChange}
-                className="text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-accent cursor-pointer disabled:opacity-50"
+                onChange={(e) => void handleFileChange(e)}
               />
-              {apkgImporting && (
-                <p className="text-xs text-muted-foreground">
-                  Unpacking .apkg and reading SQLite collection…
-                </p>
-              )}
-              {apkgError && <p className="text-sm text-destructive">{apkgError}</p>}
-              {apkgSummary && (
-                <p className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-sm text-emerald-700 dark:text-emerald-300">
-                  {apkgSummary}
-                </p>
+              {!isPasting && !apkgImporting && (
+                <Button
+                  onClick={() => {
+                    clearImport();
+                    setIsPasting(true);
+                  }}
+                >
+                  Paste text
+                </Button>
               )}
             </div>
-          )}
 
-          {tab === "csv-import" && (
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label>Target Deck</Label>
-                  {decks.length === 0 ? (
-                    <p className="text-xs text-destructive">Create a deck first.</p>
-                  ) : (
-                    <Select value={targetDeckId} onValueChange={setTargetDeckId}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Choose deck" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {decks.map((d) => (
-                          <SelectItem key={d.id} value={d.id}>
-                            {d.title}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Delimiter</Label>
-                  <Select
-                    value={csvDelimiter}
-                    onValueChange={(v) => setCsvDelimiter(v as Delimiter | "auto")}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="auto">Auto-detect</SelectItem>
-                      <SelectItem value=",">Comma (,)</SelectItem>
-                      <SelectItem value={"\t"}>Tab (TSV)</SelectItem>
-                      <SelectItem value=";">Semicolon (;)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+            {apkgImporting && (
+              <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+                Importing Anki deck…
+                <LinearProgress aria-label="Importing Anki deck" />
               </div>
+            )}
 
-              <div className="flex flex-col gap-1.5">
-                <Label>Upload CSV/TSV or paste text below</Label>
-                <input
-                  type="file"
-                  accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
-                  onChange={handleCsvFileChange}
-                  className="text-sm file:mr-3 file:rounded-md file:border file:border-border file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium hover:file:bg-accent cursor-pointer"
-                />
-                <textarea
-                  value={csvText}
-                  onChange={(e) => {
-                    setCsvText(e.target.value);
-                    setCsvError(null);
-                  }}
-                  rows={4}
-                  placeholder={`Front,Back,Tags\n"What is DNS?","Domain Name System","networking"`}
-                  className="rounded-md border border-input bg-background p-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-ring/40"
-                />
+            {parsedBackup && (
+              <div className="flex flex-col items-start gap-3">
+                <p className="text-sm">
+                  Backup with {parsedBackup.payload.decks.length} decks,{" "}
+                  {parsedBackup.payload.cards.length} cards and {parsedBackup.media?.length ?? 0}{" "}
+                  images or audio files.
+                </p>
+                {parsedBackup.media === null && (
+                  <Alert severity="info">
+                    This older backup has no images or audio. Those already on this device are kept.
+                  </Alert>
+                )}
+                {parsedBackup.missingMedia > 0 && (
+                  <Alert severity="warning">
+                    {parsedBackup.missingMedia} images or audio files are missing from this backup.
+                  </Alert>
+                )}
+                <RadioGroup
+                  value={restoreMode}
+                  onChange={(_, next) => setRestoreMode(next as "merge" | "replace")}
+                  aria-label="Restore mode"
+                >
+                  <FormControlLabel
+                    value="merge"
+                    control={<Radio size="small" />}
+                    label="Merge with existing data"
+                  />
+                  <FormControlLabel
+                    value="replace"
+                    control={<Radio size="small" color="error" />}
+                    label="Replace all data on this device"
+                  />
+                </RadioGroup>
+                <Button variant="contained" onClick={() => void handleRestore()}>
+                  Restore backup
+                </Button>
               </div>
+            )}
 
-              {parsedCsv && parsedCsv.rows.length > 0 && (
-                <div className="flex flex-col gap-3 rounded-md border border-border bg-muted/30 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span>
-                      Detected <strong>{parsedCsv.rows.length}</strong> rows (delimiter:{" "}
-                      <code>{parsedCsv.delimiter === "\t" ? "\\t" : parsedCsv.delimiter}</code>)
-                    </span>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
+            {parsedDeck && (
+              <div className="flex flex-col items-start gap-3">
+                <div className="text-sm">
+                  <div className="font-medium">{parsedDeck.deck.title}</div>
+                  <div className="text-muted-foreground">{parsedDeck.cards.length} cards</div>
+                </div>
+                <Button variant="contained" onClick={() => void handleImportSharedDeck()}>
+                  Import deck
+                </Button>
+              </div>
+            )}
+
+            {isPasting && (
+              <TextField
+                label="One card per line"
+                value={csvText}
+                onChange={(e) => {
+                  setCsvText(e.target.value);
+                  setImportError(null);
+                }}
+                multiline
+                rows={4}
+                autoFocus
+                placeholder="Front, Back, Tags"
+                slotProps={{ htmlInput: { className: "font-mono text-sm" } }}
+              />
+            )}
+
+            {parsedCsv && parsedCsv.rows.length > 0 && (
+              <>
+                <SelectField
+                  id="csv-deck"
+                  label="Add to deck"
+                  value={targetDeckId}
+                  onChange={setChosenDeckId}
+                  options={[...deckOptions, { value: NEW_DECK, label: `New deck: ${newDeckTitle}` }]}
+                />
+                <div>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
                         checked={skipHeader}
                         onChange={(e) => setSkipHeader(e.target.checked)}
                       />
-                      <span>Skip header row</span>
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="flex flex-col gap-1">
-                      <Label className="text-xs">Front column</Label>
-                      <Select
-                        value={String(frontIndex)}
-                        onValueChange={(v) => setFrontIndex(Number(v))}
-                      >
-                        <SelectTrigger className="w-full" size="sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Array.from({ length: columnCount }).map((_, idx) => (
-                            <SelectItem key={idx} value={String(idx)}>
-                              Col {idx + 1}
-                            </SelectItem>
+                    }
+                    label="First row is a header"
+                    slotProps={{ typography: { variant: "body2" } }}
+                  />
+                <div className="max-h-36 overflow-auto rounded-lg border border-border">
+                  <table className="w-full text-xs">
+                    <tbody>
+                      {parsedCsv.rows.slice(0, 5).map((r, ri) => (
+                        <tr
+                          key={ri}
+                          className={cn(
+                            "border-b border-border last:border-0",
+                            ri === 0 && skipHeader && "text-muted-foreground line-through"
+                          )}
+                        >
+                          {Array.from({ length: columnCount }).map((_, ci) => (
+                            <td key={ci} className="max-w-40 truncate px-3 py-1.5">
+                              {r[ci] ?? ""}
+                            </td>
                           ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <Label className="text-xs">Back column</Label>
-                      <Select
-                        value={String(backIndex)}
-                        onValueChange={(v) => setBackIndex(Number(v))}
-                      >
-                        <SelectTrigger className="w-full" size="sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Array.from({ length: columnCount }).map((_, idx) => (
-                            <SelectItem key={idx} value={String(idx)}>
-                              Col {idx + 1}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <Label className="text-xs">Tags column</Label>
-                      <Select value={tagsIndex} onValueChange={setTagsIndex}>
-                        <SelectTrigger className="w-full" size="sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">None</SelectItem>
-                          {Array.from({ length: columnCount }).map((_, idx) => (
-                            <SelectItem key={idx} value={String(idx)}>
-                              Col {idx + 1}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="max-h-36 overflow-auto rounded border border-border bg-card">
-                    <table className="w-full text-xs">
-                      <tbody>
-                        {parsedCsv.rows.slice(0, 5).map((r, ri) => (
-                          <tr
-                            key={ri}
-                            className={cn(
-                              "border-b border-border last:border-0",
-                              ri === 0 && skipHeader && "bg-muted/60 text-muted-foreground line-through"
-                            )}
-                          >
-                            {Array.from({ length: columnCount }).map((_, ci) => (
-                              <td key={ci} className="max-w-[160px] truncate px-2 py-1">
-                                {r[ci] ?? ""}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              )}
-
-              {csvError && <p className="text-sm text-destructive">{csvError}</p>}
-
-              <div className="flex justify-end">
+                </div>
+                <Disclosure label="Adjust columns">
+                  <div className="grid grid-cols-2 gap-4">
+                    <SelectField
+                      label="Front"
+                      value={String(frontIndex)}
+                      onChange={(v) => setFrontIndex(Number(v))}
+                      options={columnOptions}
+                    />
+                    <SelectField
+                      label="Back"
+                      value={String(backIndex)}
+                      onChange={(v) => setBackIndex(Number(v))}
+                      options={columnOptions}
+                    />
+                    <SelectField
+                      label="Tags"
+                      value={tagsIndex}
+                      onChange={setTagsIndex}
+                      options={[{ value: "none", label: "None" }, ...columnOptions]}
+                    />
+                    <SelectField
+                      id="csv-delimiter"
+                      label="Separator"
+                      value={csvDelimiter}
+                      onChange={setCsvDelimiter}
+                      options={DELIMITER_OPTIONS}
+                    />
+                  </div>
+                </Disclosure>
                 <Button
-                  size="sm"
-                  disabled={!parsedCsv || decks.length === 0}
+                  variant="contained"
+                  className="self-start"
                   onClick={() => void handleImportCsv()}
                 >
-                  <Upload className="size-4" /> Import Cards
+                  Import cards
                 </Button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
 
-          {tab === "csv-export" && (
-            <div className="flex flex-col gap-4 rounded-lg border border-border bg-muted/30 p-4">
-              <div className="flex flex-col gap-1.5">
-                <Label>Select Deck</Label>
-                <Select value={exportDeckId} onValueChange={setExportDeckId}>
-                  <SelectTrigger className="w-full sm:w-72">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All decks in {profile?.name ?? "profile"}</SelectItem>
-                    {decks.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>
-                        {d.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            {importError && <Alert severity="error">{importError}</Alert>}
+          </>
+        )}
+
+        {tab === "export" && (
+          <>
+            <SelectField
+              id="export-deck"
+              label="Deck"
+              value={exportDeckId}
+              onChange={setExportDeckId}
+              options={[{ value: "all", label: "All decks" }, ...deckOptions]}
+            />
+            <SelectField
+              id="export-format"
+              label="Format"
+              value={exportFormat}
+              onChange={setExportFormat}
+              options={EXPORT_FORMATS}
+            />
+            <Button variant="contained" className="self-start" onClick={() => void handleExport()}>
+              Export
+            </Button>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+              <div>
+                <Typography variant="h3">Full backup</Typography>
+                <Typography variant="body2" color="textSecondary">
+                  Everything, including images, audio and history
+                </Typography>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => void handleExportCsv(",")}>
-                  <Download className="size-4" /> Export CSV
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => void handleExportCsv("\t")}>
-                  <Download className="size-4" /> Export TSV
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    if (!profile) return;
-                    const targetDecks =
-                      exportDeckId === "all"
-                        ? decks
-                        : decks.filter((d) => d.id === exportDeckId);
-                    const cards =
-                      exportDeckId === "all"
-                        ? await db.cards.where("profileId").equals(profile.id).toArray()
-                        : await db.cards.where("deckId").equals(exportDeckId).toArray();
-                    if (cards.length === 0) {
-                      toast("No cards to export", "error");
-                      return;
-                    }
-                    try {
-                      toast("Building .apkg package…", "info");
-                      const blob = await exportDeckToApkg(targetDecks, cards);
-                      const label =
-                        exportDeckId === "all"
-                          ? profile.name
-                          : targetDecks[0]?.title ?? "deck";
-                      downloadBlobFile(formatApkgFilename(label), blob);
-                      toast(`Exported ${cards.length} cards to .apkg`, "success");
-                    } catch (err) {
-                      toast(err instanceof Error ? err.message : "Export failed", "error");
-                    }
-                  }}
-                >
-                  <Download className="size-4" /> Export Anki (.apkg)
-                </Button>
-              </div>
+              <Button variant="tonal" onClick={() => void createBackup()}>
+                Back up now
+              </Button>
             </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+          </>
+        )}
+      </div>
+    </AppDialog>
   );
 }

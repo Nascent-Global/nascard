@@ -143,6 +143,9 @@ export interface BackupPayload {
   decks: Deck[];
   cards: Card[];
   reviews: ReviewLog[];
+  savedPresets?: SavedCramPreset[];
+  /** Describes the files stored next to the data in the backup zip */
+  media?: Array<Omit<MediaAsset, "data">>;
 }
 
 export interface SharedDeckCard {

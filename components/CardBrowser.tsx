@@ -3,26 +3,31 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import {
-  Ban,
-  CheckCircle,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Search,
-  Star,
-  Trash2,
-  Volume2,
-} from "lucide-react";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "./ui/select";
+import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
+import IconButton from "@mui/material/IconButton";
+import InputAdornment from "@mui/material/InputAdornment";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
+import Paper from "@mui/material/Paper";
+import Table from "@mui/material/Table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableContainer from "@mui/material/TableContainer";
+import TableHead from "@mui/material/TableHead";
+import TableRow from "@mui/material/TableRow";
+import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import SearchIcon from "@mui/icons-material/Search";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
+import StarIcon from "@mui/icons-material/Star";
+import TuneIcon from "@mui/icons-material/Tune";
+import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
+import Disclosure from "./Disclosure";
+import SelectField from "./SelectField";
+import { CardsSkeleton } from "./skeletons";
+import { CardStateTag, Tag } from "./common";
 import MarkdownContent from "./MarkdownContent";
 import OcclusionCardView from "./OcclusionCardView";
 import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
@@ -39,11 +44,33 @@ import { renderClozeText, stripClozeSyntax } from "@/lib/srs/cloze";
 import { isTtsSupported, speakText } from "@/lib/media/tts";
 import { isTypingTarget } from "./logic/handleKeyboard";
 import { useAppStore } from "@/store/appStore";
+import { confirmAction } from "@/store/confirmStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { cn } from "@/lib/utils";
 
 type StateFilter = "all" | "new" | "learning" | "review" | "relearning" | "suspended" | "starred";
-type SortField = "createdAt" | "due" | "interval" | "easeFactor" | "lapses";
+type SortField = "createdAt" | "due" | "interval" | "lapses";
+
+const STATE_OPTIONS: Array<{ value: StateFilter; label: string }> = [
+  { value: "all", label: "All states" },
+  { value: "new", label: "New" },
+  { value: "learning", label: "Learning" },
+  { value: "review", label: "Review" },
+  { value: "relearning", label: "Relearning" },
+  { value: "starred", label: "Starred" },
+  { value: "suspended", label: "Suspended" },
+];
+
+const SORT_OPTIONS = [
+  { value: "createdAt-desc", label: "Newest first" },
+  { value: "createdAt-asc", label: "Oldest first" },
+  { value: "due-asc", label: "Due soonest" },
+  { value: "due-desc", label: "Due latest" },
+  { value: "interval-desc", label: "Longest interval" },
+  { value: "interval-asc", label: "Shortest interval" },
+  { value: "lapses-desc", label: "Most lapses" },
+  { value: "lapses-asc", label: "Fewest lapses" },
+];
 
 function stripMarkdownPreview(text: string): string {
   return stripClozeSyntax(text)
@@ -60,7 +87,6 @@ export default function CardBrowser() {
 
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
-  const openAddCard = useAppStore((s) => s.openAddCard);
   const openEditCard = useAppStore((s) => s.openEditCard);
   const isCardDialogOpen = useAppStore((s) => s.isCardDialogOpen);
   const isCommandPaletteOpen = useAppStore((s) => s.isCommandPaletteOpen);
@@ -76,14 +102,16 @@ export default function CardBrowser() {
   const [sortAsc, setSortAsc] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [moveTargetId, setMoveTargetId] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [moveAnchor, setMoveAnchor] = useState<HTMLElement | null>(null);
+  const [bulkAnchor, setBulkAnchor] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     setDeckFilter(initialDeckId);
   }, [initialDeckId]);
 
   const cards = useLiveQuery(async () => {
-    if (!profile) return [];
+    if (!profile) return undefined;
     return db.cards.where("profileId").equals(profile.id).toArray();
   }, [profile]);
 
@@ -198,13 +226,12 @@ export default function CardBrowser() {
     toast,
   ]);
 
-  const toggleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortAsc((a) => !a);
-    } else {
-      setSortField(field);
-      setSortAsc(field === "due");
-    }
+  const activeFilterCount = (stateFilter !== "all" ? 1 : 0) + (tagFilter !== "all" ? 1 : 0);
+
+  const handleRowClick = (id: string) => {
+    setFocusedId(id);
+    // There is no preview pane on small screens, so go straight to the card
+    if (!window.matchMedia("(min-width: 1024px)").matches) openEditCard(id);
   };
 
   const allVisibleSelected =
@@ -229,9 +256,10 @@ export default function CardBrowser() {
 
   const selectedArray = Array.from(selectedIds);
 
-  const handleBulkMove = async () => {
-    if (!moveTargetId || selectedArray.length === 0) return;
-    await moveCards(selectedArray, moveTargetId);
+  const handleBulkMove = async (targetDeckId: string) => {
+    setMoveAnchor(null);
+    if (selectedArray.length === 0) return;
+    await moveCards(selectedArray, targetDeckId);
     toast(`Moved ${selectedArray.length} card(s)`, "success");
     setSelectedIds(new Set());
   };
@@ -248,7 +276,13 @@ export default function CardBrowser() {
 
   const handleBulkReset = async () => {
     if (selectedArray.length === 0) return;
-    if (!window.confirm(`Reset progress for ${selectedArray.length} selected card(s)?`)) return;
+    const confirmed = await confirmAction({
+      title: "Reset progress?",
+      message: `${selectedArray.length} selected card(s) become New again and lose their scheduling.`,
+      confirmLabel: "Reset progress",
+      destructive: true,
+    });
+    if (!confirmed) return;
     await resetCardsProgress(selectedArray);
     toast(`Reset ${selectedArray.length} card(s)`, "info");
     setSelectedIds(new Set());
@@ -256,316 +290,292 @@ export default function CardBrowser() {
 
   const handleBulkDelete = async () => {
     if (selectedArray.length === 0) return;
-    if (!window.confirm(`Delete ${selectedArray.length} selected card(s)?`)) return;
+    const confirmed = await confirmAction({
+      title: "Delete cards?",
+      message: `${selectedArray.length} selected card(s) will be deleted. This cannot be undone.`,
+      confirmLabel: "Delete cards",
+      destructive: true,
+    });
+    if (!confirmed) return;
     await deleteCards(selectedArray);
     toast(`Deleted ${selectedArray.length} card(s)`, "info");
     setSelectedIds(new Set());
   };
 
+  if (!cards) return <CardsSkeleton />;
+
+  const deckOptions = decks.map((d) => ({ value: d.id, label: d.title }));
+
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold">Card Browser</h1>
-          <p className="text-xs text-muted-foreground">
-            {filteredCards.length} of {(cards ?? []).length} cards shown ·{" "}
-            <span className="hidden sm:inline">
-              <kbd className="rounded border border-border px-1 font-mono">j</kbd>/
-              <kbd className="rounded border border-border px-1 font-mono">k</kbd> move ·{" "}
-              <kbd className="rounded border border-border px-1 font-mono">Enter</kbd> edit ·{" "}
-              <kbd className="rounded border border-border px-1 font-mono">s</kbd> suspend ·{" "}
-              <kbd className="rounded border border-border px-1 font-mono">/</kbd> search
-            </span>
-          </p>
-        </div>
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+      <div>
+        <Typography variant="h1">Cards</Typography>
+        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+          {filteredCards.length === cards.length
+            ? `${filteredCards.length} cards`
+            : `${filteredCards.length} of ${cards.length} cards`}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <TextField
+          inputRef={searchInputRef}
+          label="Search cards"
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="min-w-56 flex-1"
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+          }}
+        />
+        <SelectField
+          label="Deck"
+          value={deckFilter}
+          onChange={setDeckFilter}
+          options={[{ value: "all", label: "All decks" }, ...deckOptions]}
+          className="w-48"
+        />
         <Button
-          size="sm"
-          onClick={() => openAddCard(deckFilter !== "all" ? deckFilter : null)}
+          startIcon={<TuneIcon />}
+          aria-expanded={showFilters}
+          onClick={() => setShowFilters((f) => !f)}
         >
-          <Plus className="size-4" /> Add Card
+          {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
         </Button>
       </div>
 
-      {/* Filters */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-          <Input
-            ref={searchInputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search front, back, or tag… (/)"
-            className="pl-8"
+      {showFilters && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <SelectField
+            label="State"
+            value={stateFilter}
+            onChange={setStateFilter}
+            options={STATE_OPTIONS}
           />
-        </div>
-
-        <Select value={deckFilter} onValueChange={setDeckFilter}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="All decks" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All decks</SelectItem>
-            {decks.map((d) => (
-              <SelectItem key={d.id} value={d.id}>
-                {d.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={stateFilter} onValueChange={(v) => setStateFilter(v as StateFilter)}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="All states" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All states</SelectItem>
-            <SelectItem value="new">New</SelectItem>
-            <SelectItem value="learning">Learning</SelectItem>
-            <SelectItem value="review">Review</SelectItem>
-            <SelectItem value="relearning">Relearning</SelectItem>
-            <SelectItem value="starred">Starred</SelectItem>
-            <SelectItem value="suspended">Suspended</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select value={tagFilter} onValueChange={setTagFilter}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="All tags" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All tags</SelectItem>
-            {allTags.map((t) => (
-              <SelectItem key={t} value={t}>
-                #{t}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* Bulk actions bar */}
-      {selectedArray.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs">
-          <span className="font-semibold">{selectedArray.length} selected</span>
-          <div className="flex items-center gap-1.5">
-            <Select value={moveTargetId} onValueChange={setMoveTargetId}>
-              <SelectTrigger size="sm" className="w-36 bg-card">
-                <SelectValue placeholder="Move to deck…" />
-              </SelectTrigger>
-              <SelectContent>
-                {decks.map((d) => (
-                  <SelectItem key={d.id} value={d.id}>
-                    {d.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!moveTargetId}
-              onClick={() => void handleBulkMove()}
-            >
-              Move
-            </Button>
-          </div>
-          <Button size="sm" variant="outline" onClick={() => void handleBulkSuspend(true)}>
-            <Ban className="size-3.5" /> Suspend
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => void handleBulkSuspend(false)}>
-            <CheckCircle className="size-3.5" /> Unsuspend
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => void handleBulkReset()}>
-            <RotateCcw className="size-3.5" /> Reset
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-destructive hover:text-destructive"
-            onClick={() => void handleBulkDelete()}
-          >
-            <Trash2 className="size-3.5" /> Delete
-          </Button>
+          <SelectField
+            label="Tag"
+            value={tagFilter}
+            onChange={setTagFilter}
+            options={[
+              { value: "all", label: "All tags" },
+              ...allTags.map((t) => ({ value: t, label: `#${t}` })),
+            ]}
+          />
+          <SelectField
+            label="Sort by"
+            value={`${sortField}-${sortAsc ? "asc" : "desc"}`}
+            onChange={(v) => {
+              const [field, direction] = v.split("-");
+              setSortField(field as SortField);
+              setSortAsc(direction === "asc");
+            }}
+            options={SORT_OPTIONS}
+          />
         </div>
       )}
 
-      {/* Split Layout: Table + Live Side Preview */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="overflow-x-auto rounded-lg border border-border/80 bg-card/70 lg:col-span-2">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="w-9 px-3 py-2.5">
-                  <input
-                    type="checkbox"
+      {selectedArray.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Actions for selected cards"
+          className="flex flex-wrap items-center gap-1 rounded-xl bg-accent px-4 py-2"
+        >
+          <span className="mr-auto text-sm font-medium tabular-nums">
+            {selectedArray.length} selected
+          </span>
+          <Button aria-haspopup="menu" onClick={(e) => setMoveAnchor(e.currentTarget)}>
+            Move
+          </Button>
+          <Menu
+            anchorEl={moveAnchor}
+            open={moveAnchor !== null}
+            onClose={() => setMoveAnchor(null)}
+          >
+            {decks.map((d) => (
+              <MenuItem key={d.id} onClick={() => void handleBulkMove(d.id)}>
+                {d.title}
+              </MenuItem>
+            ))}
+          </Menu>
+          <Button color="error" onClick={() => void handleBulkDelete()}>
+            Delete
+          </Button>
+          <IconButton
+            aria-label="More actions for selected cards"
+            aria-haspopup="menu"
+            onClick={(e) => setBulkAnchor(e.currentTarget)}
+          >
+            <MoreVertIcon />
+          </IconButton>
+          <Menu
+            anchorEl={bulkAnchor}
+            open={bulkAnchor !== null}
+            onClose={() => setBulkAnchor(null)}
+          >
+            {(
+              [
+                ["Suspend", () => handleBulkSuspend(true)],
+                ["Unsuspend", () => handleBulkSuspend(false)],
+                ["Reset progress", handleBulkReset],
+              ] as const
+            ).map(([label, action]) => (
+              <MenuItem
+                key={label}
+                onClick={() => {
+                  setBulkAnchor(null);
+                  setTimeout(() => void action(), 0);
+                }}
+              >
+                {label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[3fr_2fr]">
+        <TableContainer component={Paper} variant="outlined">
+          <Table className="table-fixed">
+            <TableHead>
+              <TableRow>
+                <TableCell padding="checkbox" className="w-14">
+                  <Checkbox
+                    size="small"
                     checked={allVisibleSelected}
+                    indeterminate={selectedArray.length > 0 && !allVisibleSelected}
                     onChange={toggleSelectAll}
-                    aria-label="Select all cards"
+                    slotProps={{ input: { "aria-label": "Select all cards" } }}
                   />
-                </th>
-                <th className="w-7 px-1 py-2.5" />
-                <th className="px-3 py-2.5">Front</th>
-                <th className="px-3 py-2.5">Deck</th>
-                <th className="px-3 py-2.5">State</th>
-                <th
-                  className="cursor-pointer px-3 py-2.5 hover:text-foreground"
-                  onClick={() => toggleSort("due")}
-                >
-                  Due {sortField === "due" ? (sortAsc ? "↑" : "↓") : ""}
-                </th>
-                <th
-                  className="cursor-pointer px-3 py-2.5 hover:text-foreground"
-                  onClick={() => toggleSort("interval")}
-                >
-                  Interval {sortField === "interval" ? (sortAsc ? "↑" : "↓") : ""}
-                </th>
-                <th
-                  className="cursor-pointer px-3 py-2.5 hover:text-foreground"
-                  onClick={() => toggleSort("lapses")}
-                >
-                  Lapses {sortField === "lapses" ? (sortAsc ? "↑" : "↓") : ""}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+                </TableCell>
+                <TableCell>Card</TableCell>
+                <TableCell className="w-28" align="right">
+                  Due
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
               {filteredCards.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-muted-foreground">
-                    No cards match your filters.
-                  </td>
-                </tr>
+                <TableRow>
+                  <TableCell colSpan={3} align="center" className="py-12 text-muted-foreground">
+                    {cards.length === 0 ? "No cards yet." : "No cards match your filters."}
+                  </TableCell>
+                </TableRow>
               ) : (
                 filteredCards.map((card) => {
-                  const isFocused = focusedId === card.id;
+                  const preview = stripMarkdownPreview(card.question);
                   return (
-                    <tr
+                    <TableRow
                       key={card.id}
-                      onClick={() => setFocusedId(card.id)}
+                      onClick={() => handleRowClick(card.id)}
                       onDoubleClick={() => openEditCard(card.id)}
                       className={cn(
-                        "cursor-pointer border-b border-border last:border-0 transition-colors",
-                        isFocused ? "bg-accent/70" : "hover:bg-muted/40",
+                        "cursor-pointer transition-colors",
+                        focusedId === card.id ? "lg:bg-accent" : "hover:bg-muted",
                         card.suspended && "opacity-60"
                       )}
                     >
-                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
+                      <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
+                        <Checkbox
+                          size="small"
                           checked={selectedIds.has(card.id)}
                           onChange={() => toggleRow(card.id)}
-                          aria-label={`Select card ${stripMarkdownPreview(card.question)}`}
+                          slotProps={{ input: { "aria-label": `Select card ${preview}` } }}
                         />
-                      </td>
-                      <td className="px-1 py-2.5" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() => void updateCard(card.id, { isStarred: !card.isStarred })}
-                          className={cn(
-                            "cursor-pointer text-muted-foreground/40 hover:text-amber-500",
-                            card.isStarred && "text-amber-500"
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-medium">{preview}</span>
+                          {card.isStarred && (
+                            <StarIcon
+                              fontSize="small"
+                              className="shrink-0 text-hard"
+                              titleAccess="Starred"
+                            />
                           )}
-                          aria-label="Toggle star"
-                        >
-                          <Star className={cn("size-3.5", card.isStarred && "fill-current")} />
-                        </button>
-                      </td>
-                      <td className="max-w-[260px] px-3 py-2.5">
-                        <div className="truncate font-medium text-foreground">
-                          {stripMarkdownPreview(card.question)}
                         </div>
-                        {card.tags.length > 0 && (
-                          <div className="mt-0.5 flex flex-wrap gap-1">
-                            {card.tags.slice(0, 3).map((t) => (
-                              <span
-                                key={t}
-                                className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                              >
-                                #{t}
-                              </span>
-                            ))}
+                        {deckFilter === "all" && (
+                          <div className="truncate text-xs text-muted-foreground">
+                            {deckNameMap.get(card.deckId) ?? "—"}
                           </div>
                         )}
-                      </td>
-                      <td className="px-3 py-2.5 text-xs text-muted-foreground">
-                        {deckNameMap.get(card.deckId) ?? "—"}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span
-                          className={cn(
-                            "rounded px-1.5 py-0.5 text-[11px] font-medium capitalize",
-                            card.suspended
-                              ? "bg-muted text-muted-foreground"
-                              : card.state === "new"
-                                ? "bg-blue-500/15 text-count-new"
-                                : card.state === "review"
-                                  ? "bg-emerald-500/15 text-count-due"
-                                  : "bg-amber-500/15 text-count-learn"
-                          )}
-                        >
-                          {card.suspended ? "suspended" : card.state}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">
-                        {formatDueRelative(card)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
-                        {formatIntervalDays(card.interval)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
-                        {card.lapses}
-                      </td>
-                    </tr>
+                      </TableCell>
+                      <TableCell align="right" className="text-muted-foreground tabular-nums">
+                        {card.suspended ? "Suspended" : formatDueRelative(card)}
+                      </TableCell>
+                    </TableRow>
                   );
                 })
               )}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </TableContainer>
 
         {/* Side-pane Live Preview */}
-        <aside className="hidden lg:flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs h-fit sticky top-4">
+        <Paper
+          component="aside"
+          variant="outlined"
+          aria-label="Card preview"
+          className="sticky top-4 hidden flex-col gap-5 p-5 lg:flex"
+        >
           {!focusedCard ? (
             <p className="py-10 text-center text-sm text-muted-foreground">
               Select a card to preview it here.
             </p>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
-                <div className="flex items-center gap-1.5 text-xs">
-                  <span className="rounded bg-muted px-1.5 py-0.5 font-medium capitalize">
-                    {focusedCard.cardType ?? "basic"}
-                  </span>
-                  <span className="text-muted-foreground truncate max-w-[140px]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                  <CardStateTag state={focusedCard.state} suspended={focusedCard.suspended} />
+                  <span className="truncate text-muted-foreground">
                     {deckNameMap.get(focusedCard.deckId) ?? ""}
                   </span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   {isTtsSupported() && (
-                    <button
-                      type="button"
+                    <IconButton
+                      size="small"
                       onClick={() => speakText(focusedCard.question)}
                       title="Read aloud"
-                      className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                      aria-label="Read aloud"
                     >
-                      <Volume2 className="size-3.5" />
-                    </button>
+                      <VolumeUpIcon fontSize="small" />
+                    </IconButton>
                   )}
+                  <IconButton
+                    size="small"
+                    onClick={() =>
+                      void updateCard(focusedCard.id, { isStarred: !focusedCard.isStarred })
+                    }
+                    title="Star card"
+                    aria-label="Star card"
+                    aria-pressed={focusedCard.isStarred}
+                  >
+                    {focusedCard.isStarred ? (
+                      <StarIcon fontSize="small" className="text-hard" />
+                    ) : (
+                      <StarBorderIcon fontSize="small" />
+                    )}
+                  </IconButton>
                   <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2 text-xs"
+                    size="small"
+                    variant="tonal"
                     onClick={() => openEditCard(focusedCard.id)}
                   >
-                    <Pencil className="size-3" /> Edit
+                    Edit
                   </Button>
                 </div>
               </div>
 
               <div className="flex flex-col gap-3 text-sm">
                 <div>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Front
-                  </div>
+                  <div className="mb-1 text-xs font-medium text-muted-foreground">Front</div>
                   <MarkdownContent
                     content={
                       focusedCard.cardType === "cloze"
@@ -584,9 +594,7 @@ export default function CardBrowser() {
                 )}
 
                 <div className="border-t border-border pt-3">
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Back
-                  </div>
+                  <div className="mb-1 text-xs font-medium text-muted-foreground">Back</div>
                   <MarkdownContent
                     content={
                       focusedCard.cardType === "cloze"
@@ -597,21 +605,42 @@ export default function CardBrowser() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-xs text-muted-foreground tabular-nums">
-                <div>Due: <strong className="text-foreground">{formatDueRelative(focusedCard)}</strong></div>
-                <div>Interval: <strong className="text-foreground">{formatIntervalDays(focusedCard.interval)}</strong></div>
-                <div>Ease: <strong className="text-foreground">{Math.round(focusedCard.easeFactor * 100)}%</strong></div>
-                <div>Lapses: <strong className="text-foreground">{focusedCard.lapses}</strong></div>
-                {focusedCard.stability !== undefined && (
-                  <div>Stability: <strong className="text-foreground">{focusedCard.stability}d</strong></div>
-                )}
-                {focusedCard.difficulty !== undefined && (
-                  <div>Difficulty: <strong className="text-foreground">{focusedCard.difficulty}/10</strong></div>
-                )}
-              </div>
+              {focusedCard.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {focusedCard.tags.map((t) => (
+                    <Tag key={t}>#{t}</Tag>
+                  ))}
+                </div>
+              )}
+
+              <Disclosure label="Scheduling details">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-muted p-3 text-xs tabular-nums">
+                  {(
+                    [
+                      ["Due", formatDueRelative(focusedCard)],
+                      ["Interval", formatIntervalDays(focusedCard.interval)],
+                      ["Ease", `${Math.round(focusedCard.easeFactor * 100)}%`],
+                      ["Lapses", String(focusedCard.lapses)],
+                      ["Stability", focusedCard.stability !== undefined && `${focusedCard.stability}d`],
+                      [
+                        "Difficulty",
+                        focusedCard.difficulty !== undefined && `${focusedCard.difficulty}/10`,
+                      ],
+                    ] as const
+                  ).map(
+                    ([label, value]) =>
+                      value !== false && (
+                        <div key={label} className="flex justify-between gap-2">
+                          <dt className="text-muted-foreground">{label}</dt>
+                          <dd className="font-medium">{value}</dd>
+                        </div>
+                      )
+                  )}
+                </dl>
+              </Disclosure>
             </>
           )}
-        </aside>
+        </Paper>
       </div>
     </div>
   );

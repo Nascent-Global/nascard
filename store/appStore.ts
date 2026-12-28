@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 export type ThemeMode = "light" | "dark" | "system";
-export type ImportExportTab = "backup" | "deck-json" | "apkg" | "csv-import" | "csv-export";
+export type ImportExportTab = "import" | "export";
 
 export interface ToastMessage {
   id: string;
@@ -151,8 +151,8 @@ export const useAppStore = create<AppState>()(
       setPreferencesOpen: (open) => set({ isPreferencesOpen: open }),
 
       isImportExportOpen: false,
-      importExportTab: "backup",
-      openImportExport: (tab = "backup") =>
+      importExportTab: "import",
+      openImportExport: (tab = "import") =>
         set({ isImportExportOpen: true, importExportTab: tab }),
       closeImportExport: () => set({ isImportExportOpen: false }),
 

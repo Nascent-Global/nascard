@@ -4,6 +4,8 @@
   "description": "Default capability for the main Nascard window",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "dialog:allow-save",
+    "fs:allow-write-file"
   ]
 }

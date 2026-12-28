@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Download, Link2 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { buildSharedDeckPayload } from "@/lib/db/database";
-import { downloadTextFile } from "@/lib/io/csv";
+import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import Skeleton from "@mui/material/Skeleton";
+import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
+import CheckIcon from "@mui/icons-material/Check";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import AppDialog from "./AppDialog";
+import { buildSharedDeckPayload, db } from "@/lib/db/database";
+import { exportDeckToApkg, formatApkgFilename } from "@/lib/io/apkgExport";
+import { serializeCardsToCsv } from "@/lib/io/csv";
+import { saveFile } from "@/lib/io/saveFile";
 import {
   encodeSharedDeckToHash,
   formatSharedDeckFilename,
@@ -58,12 +59,44 @@ export default function ShareDeckDialog() {
     if (!deckId) return;
     try {
       const payload = await buildSharedDeckPayload(deckId);
-      downloadTextFile(
+      const saved = await saveFile(
         formatSharedDeckFilename(payload.deck.title),
         JSON.stringify(payload, null, 2),
         "application/json"
       );
-      toast(`Exported "${payload.deck.title}" (.nascard.json)`, "success");
+      if (saved) toast(`Exported "${payload.deck.title}"`, "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Export failed", "error");
+    }
+  };
+
+  const handleExport = async (format: "apkg" | "csv") => {
+    if (!deckId) return;
+    try {
+      const deck = await db.decks.get(deckId);
+      const cards = await db.cards.where("deckId").equals(deckId).toArray();
+      if (!deck || cards.length === 0) {
+        toast("Deck has no cards to export", "error");
+        return;
+      }
+      let saved: boolean;
+      if (format === "apkg") {
+        saved = await saveFile(
+          formatApkgFilename(deck.title),
+          await exportDeckToApkg([deck], cards)
+        );
+      } else {
+        const slug = deck.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+        saved = await saveFile(
+          `${slug || "deck"}-cards.csv`,
+          serializeCardsToCsv(cards),
+          "text/csv"
+        );
+      }
+      if (saved) toast(`Exported ${cards.length} cards`, "success");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Export failed", "error");
     }
@@ -82,82 +115,58 @@ export default function ShareDeckDialog() {
   };
 
   return (
-    <Dialog open={Boolean(deckId)} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Share Deck</DialogTitle>
-          <DialogDescription>
-            Share <strong>{deckTitle || "this deck"}</strong> ({cardCount}{" "}
-            {cardCount === 1 ? "card" : "cards"}) without your personal review history. Friends receive fresh <strong>New</strong> cards.
-          </DialogDescription>
-        </DialogHeader>
-
-        {loading ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            Preparing share package…
-          </p>
-        ) : (
-          <div className="flex flex-col gap-4">
-            {/* Option 1: Single-deck file */}
-            <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-4">
-              <h3 className="text-sm font-semibold">1. Export `.nascard.json` file</h3>
-              <p className="text-xs text-muted-foreground">
-                Best for large decks. Send the file to a friend and they can drop it into{" "}
-                <strong>Import / Export → Deck JSON</strong>.
-              </p>
-              <div>
-                <Button size="sm" onClick={() => void handleDownloadJson()}>
-                  <Download className="size-4" /> Download .nascard.json
-                </Button>
-              </div>
+    <AppDialog
+      open={Boolean(deckId)}
+      onClose={closeDialog}
+      title={`Share ${deckTitle || "deck"}`}
+      description={loading ? undefined : `${cardCount} ${cardCount === 1 ? "card" : "cards"}, without your review history.`}
+    >
+      {loading ? (
+        <div role="status" className="loading-placeholder flex flex-col gap-4">
+          <span className="sr-only">Preparing the deck</span>
+          <Skeleton variant="rounded" className="h-10" />
+          <Skeleton variant="rounded" className="h-10 w-2/3" />
+        </div>
+      ) : (
+        <>
+          {shareUrl && !tooLarge && (
+            <div className="flex items-center gap-3">
+              <TextField
+                label="Share link"
+                value={shareUrl}
+                onFocus={(e) => e.target.select()}
+                slotProps={{ htmlInput: { readOnly: true } }}
+              />
+              <Button
+                variant="contained"
+                className="shrink-0"
+                startIcon={copied ? <CheckIcon /> : <ContentCopyIcon />}
+                onClick={() => void handleCopyLink()}
+              >
+                {copied ? "Copied" : "Copy"}
+              </Button>
             </div>
+          )}
+          {tooLarge && (
+            <Alert severity="info">This deck is too large for a link. Send it as a file.</Alert>
+          )}
 
-            {/* Option 2: Compressed URL link */}
-            <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-                  <Link2 className="size-4" /> 2. Shareable Link (no server needed)
-                </h3>
-              </div>
-              {tooLarge ? (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
-                  This deck is large, so the link may exceed browser/chat URL limits. Use the{" "}
-                  <strong>.nascard.json</strong> download above for best reliability.
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  The deck is compressed directly inside the URL hash — works completely offline with no backend.
-                </p>
-              )}
-              {shareUrl && (
-                <div className="flex items-center gap-2">
-                  <input
-                    readOnly
-                    value={shareUrl}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="flex-1 truncate rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleCopyLink()}
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="size-3.5 text-emerald-500" /> Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="size-3.5" /> Copy
-                      </>
-                    )}
-                  </Button>
-                </div>
-              )}
+          <div className="flex flex-col gap-3">
+            <Typography variant="h3">Download as a file</Typography>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="tonal" onClick={() => void handleDownloadJson()}>
+                Nascard
+              </Button>
+              <Button variant="tonal" onClick={() => void handleExport("apkg")}>
+                Anki
+              </Button>
+              <Button variant="tonal" onClick={() => void handleExport("csv")}>
+                CSV
+              </Button>
             </div>
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
+        </>
+      )}
+    </AppDialog>
   );
 }

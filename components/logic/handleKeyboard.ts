@@ -2,31 +2,28 @@ import { useEffect } from "react";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { useAppStore } from "@/store/appStore";
 import { toggleFullScreen } from "./fullScreen";
-import { exportDatabasePayload } from "@/lib/db/database";
-import { formatBackupFilename } from "@/lib/io/backup";
-import { downloadTextFile } from "@/lib/io/csv";
+import { exportDatabase } from "@/lib/db/database";
+import { buildBackupZip, formatBackupFilename } from "@/lib/io/backup";
+import { saveFile } from "@/lib/io/saveFile";
 
+/** True when a key press belongs to a field, dropdown, menu or dialog rather than the page. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName.toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") return true;
   if (target.isContentEditable) return true;
-  return false;
+  // MUI dialogs, menus and select popups all render inside a Modal
+  return target.closest('.MuiModal-root, [role="combobox"]') !== null;
 }
 
-export async function triggerQuickJsonExport() {
+export async function createBackup() {
+  const { toast } = useAppStore.getState();
   try {
-    const payload = await exportDatabasePayload();
-    downloadTextFile(
-      formatBackupFilename(),
-      JSON.stringify(payload, null, 2),
-      "application/json"
-    );
-    useAppStore.getState().toast("Backup exported successfully", "success");
+    const { payload, media } = await exportDatabase();
+    const saved = await saveFile(formatBackupFilename(), await buildBackupZip(payload, media));
+    if (saved) toast("Backup saved", "success");
   } catch (err) {
-    useAppStore
-      .getState()
-      .toast(err instanceof Error ? err.message : "Failed to export backup", "error");
+    toast(err instanceof Error ? err.message : "Could not create the backup", "error");
   }
 }
 
@@ -60,13 +57,13 @@ export function useGlobalShortcuts() {
 
       if (isCtrl && !isShift && key === "i") {
         e.preventDefault();
-        store.openImportExport("csv-import");
+        store.openImportExport("import");
         return;
       }
 
       if (isCtrl && !isShift && key === "e") {
         e.preventDefault();
-        void triggerQuickJsonExport();
+        void createBackup();
         return;
       }
 

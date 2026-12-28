@@ -45,7 +45,7 @@ function MediaImage({
   if (!resolvedUrl) {
     return (
       <span className="inline-block rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
-        {isMediaRef ? "Image unavailable offline" : alt || "image"}
+        {isMediaRef ? "Image not found" : alt || "image"}
       </span>
     );
   }
