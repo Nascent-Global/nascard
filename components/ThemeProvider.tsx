@@ -59,11 +59,13 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
     };
   }, [activeProfileId, setActiveProfileId]);
 
-  // Register offline service worker (PWA) in production
+  // Register offline service worker (PWA) in production web browsers only (skip inside Tauri WebView)
   useEffect(() => {
     if (
       process.env.NODE_ENV === "production" &&
       typeof window !== "undefined" &&
+      !("__TAURI_INTERNALS__" in window) &&
+      !("__TAURI__" in window) &&
       "serviceWorker" in navigator
     ) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});

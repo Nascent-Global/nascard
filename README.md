@@ -1,32 +1,34 @@
 # Nascard
 
-An offline-first, Anki-inspired flashcard app built with Next.js 15, React 19, Tailwind CSS v4, Dexie.js (IndexedDB), SM-2 spaced repetition, Markdown, and KaTeX.
+An offline-first, Anki-inspired flashcard app built with Next.js 15, React 19, Tailwind CSS v4, Dexie.js (IndexedDB), FSRS/SM-2 spaced repetition, Markdown, KaTeX, and Tauri v2.
 
 ## Features
 
-- **Browser-only & Offline-first**: All profiles, decks, cards, and review history live in IndexedDB (`nascard-db`) — no server database required.
-- **SM-2 Spaced Repetition**: New, learning, review, and relearning states with learning steps (`1m`, `10m`), interval previews, daily limits, study day rollover, lapse recovery, and undo (`Ctrl+Z`).
-- **Markdown + Math Editor**: Lightweight offline editor with Write / Split / Preview modes, GFM tables, syntax-highlighted code blocks, and KaTeX math (`$...$` / `$$...$$`).
-- **Card Browser**: Full-text search, deck/state/tag filtering, sortable columns, inline star toggle, and bulk move/suspend/reset/delete actions.
-- **Statistics**: Today's reviews, current/longest streak, 30-day retention rate, 14-day review history, 14-day due forecast, and card maturity breakdown.
-- **Import / Export & Backups**: Versioned full JSON backup & restore (merge or replace) plus CSV/TSV deck import with delimiter detection & column mapping.
-- **Themes & Shortcuts**: Light / Dark / System themes, zoom controls, fullscreen mode, and Anki-style study keyboard shortcuts (`Space`, `1`–`4`, `E`, `S`, `*`, `Ctrl+Z`, `A`).
+- **Browser-only & Offline-first**: All profiles, decks, cards, media, and review history live in IndexedDB (`nascard-db`) — no server database required.
+- **FSRS v4.5 (default) & SM-2 Spaced Repetition**: Configurable desired retention, interval fuzz, sibling burying, leech detection/auto-suspend, undo (`Ctrl+Z`), and review logging.
+- **Rich Cards & Study Modes**: Markdown + GFM tables + syntax-highlighted code + KaTeX math, Cloze deletions, Basic + Reverse cards, Type-in-the-answer diff, Image Occlusion, offline audio/TTS, Custom Study/Cram + saved presets, and Multiple-Choice Quiz mode.
+- **Card Browser & Analytics**: Full-text search, keyboard navigation (`j`/`k`/`Enter`/`s`/`/`), live side-pane preview, bulk actions, and Anki-parity `/stats` dashboard with time-range toggle, 16-week heatmap, stacked history, true retention, hourly breakdown, and FSRS/SM-2 histograms.
+- **Import / Export & Sharing**: Single-deck `.nascard.json` export/import & compressed URL-hash share links (`/import#...`), Anki `.apkg` import & export (local `sql.js` WASM), CSV/TSV, and full JSON backup/restore.
+- **Multi-Platform**: Works as an installable PWA and wraps into a lightweight native WebView app via **Tauri v2** (desktop & mobile).
 
 ## Getting Started
 
 ```bash
-pnpm install
-pnpm dev
+bun install
+bun run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). On first launch, a **Default** profile is created automatically — click **Load Sample Deck** to try out Markdown, code, and math cards right away.
+Open [http://localhost:3000](http://localhost:3000). On first launch, a **Default** profile is created automatically — click **Load Sample Deck** to try out Markdown, code, cloze, and math cards right away.
 
 ## Scripts
 
 ```bash
-pnpm dev        # Start dev server (Turbopack)
-pnpm build      # Build production bundle
-pnpm start      # Run production server
-pnpm test       # Run Vitest unit tests (SM-2, CSV/TSV, backup validation)
-pnpm typecheck  # Run TypeScript check
+bun run dev          # Start dev server (Turbopack)
+bun run build        # Build static export (out/)
+bun run start        # Run production server
+bun run lint         # Run ESLint
+bun run test         # Run Vitest unit tests
+bun run typecheck    # Run TypeScript check
+bun run tauri:dev    # Launch Tauri desktop dev window
+bun run tauri:build  # Build Tauri desktop bundles
 ```

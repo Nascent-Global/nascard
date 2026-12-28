@@ -391,7 +391,7 @@ export default function CardBrowser() {
 
       {/* Split Layout: Table + Live Side Preview */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs lg:col-span-2">
+        <div className="overflow-x-auto rounded-lg border border-border/80 bg-card/70 lg:col-span-2">
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>

@@ -36,7 +36,7 @@ export default function MenuBar() {
   useGlobalShortcuts();
 
   return (
-    <Menubar className="rounded-none border-x-0 border-t-0 bg-card px-2 shadow-none">
+    <Menubar className="rounded-none border-x-0 border-t-0 border-b border-border/80 bg-background/95 px-2 shadow-none backdrop-blur-sm">
       <MenubarMenu>
         <MenubarTrigger className="cursor-pointer">File</MenubarTrigger>
         <MenubarContent>

@@ -2,11 +2,11 @@
 
 import { useMemo } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { BookOpen, Plus, Sparkles, Upload } from "lucide-react";
+import { Flame, Plus, Sparkles, Upload, Zap } from "lucide-react";
 import Deck from "./Deck";
 import { Button } from "./ui/button";
 import { db, deleteDeck, resetDeckProgress, seedSampleDeck } from "@/lib/db/database";
-import { computeDeckCounts, getStudyDayStart } from "@/lib/srs/sm2";
+import { computeDeckCounts, computeStatistics, getStudyDayStart } from "@/lib/srs/sm2";
 import { buildDeckTree, flattenDeckTree } from "@/lib/srs/deckTree";
 import { downloadTextFile, serializeCardsToCsv } from "@/lib/io/csv";
 import {
@@ -41,17 +41,19 @@ export default function DeckList() {
     const dayStart = getStudyDayStart(Date.now(), profile.dayRolloverHour);
     const reviewsToday = reviews.filter((r) => r.reviewedAt >= dayStart);
 
-    return decks.map((deck) => {
+    const stats = computeStatistics(reviews, cards, profile.dayRolloverHour);
+    const items = decks.map((deck) => {
       const deckCards = cards.filter((c) => c.deckId === deck.id);
       const deckReviewsToday = reviewsToday.filter((r) => r.deckId === deck.id);
       const counts = computeDeckCounts(deckCards, deckReviewsToday, profile, deck);
       return { deck, counts };
     });
+    return { items, stats };
   }, [profile]);
 
   const flatNodes = useMemo(() => {
     if (!data) return [];
-    const tree = buildDeckTree(data);
+    const tree = buildDeckTree(data.items);
     return flattenDeckTree(tree, new Set(collapsedDeckPaths));
   }, [data, collapsedDeckPaths]);
 
@@ -63,33 +65,32 @@ export default function DeckList() {
 
   if (!profile || data === undefined || data === null) {
     return (
-      <div className="flex items-center justify-center rounded-xl border border-border bg-card p-10 text-sm text-muted-foreground">
+      <div className="py-12 text-sm text-muted-foreground">
         Loading decks…
       </div>
     );
   }
 
-  if (data.length === 0) {
+  if (data.items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-card/60 px-6 py-14 text-center">
-        <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          <BookOpen className="size-6" />
-        </div>
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold">No decks yet</h2>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Create your first deck (use <code>Parent::Child</code> for subdecks), import CSV/JSON/<code>.apkg</code>, or load a sample deck.
+      <div className="flex flex-col items-start gap-5 py-12">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Decks
+          </h1>
+          <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+            No decks yet. Create your first deck (use <code>Parent::Child</code> for subdecks), import CSV/JSON/<code>.apkg</code>, or start with a sample deck.
           </p>
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Button onClick={openCreateDeck}>
-            <Plus className="size-4" /> Create Deck
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={openCreateDeck}>
+            <Plus className="size-3.5" /> New deck
           </Button>
-          <Button variant="outline" onClick={() => void handleLoadSample()}>
-            <Sparkles className="size-4" /> Load Sample Deck
+          <Button size="sm" variant="outline" onClick={() => void handleLoadSample()}>
+            <Sparkles className="size-3.5" /> Load sample
           </Button>
-          <Button variant="outline" onClick={() => openImportExport("apkg")}>
-            <Upload className="size-4" /> Import File
+          <Button size="sm" variant="ghost" onClick={() => openImportExport("apkg")}>
+            <Upload className="size-3.5" /> Import file
           </Button>
         </div>
       </div>
@@ -97,16 +98,55 @@ export default function DeckList() {
   }
 
   return (
-    <div className="overflow-visible rounded-xl border border-border bg-card shadow-xs">
-      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        <span className="flex-1">Deck</span>
-        <div className="flex items-center gap-2 sm:gap-4 pr-9">
-          <span className="w-9 text-center">New</span>
-          <span className="w-11 text-center">Learn</span>
-          <span className="w-9 text-center">Due</span>
-          <span className="hidden w-11 text-center sm:inline">Total</span>
+    <div className="flex flex-col">
+      <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Decks
+          </h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <span>
+              <strong className="font-medium text-foreground">{data.stats.reviewedToday}</strong>{" "}
+              {data.stats.reviewedToday === 1 ? "card" : "cards"} studied today
+            </span>
+            <span aria-hidden="true" className="text-border">·</span>
+            <span className="inline-flex items-center gap-1">
+              <Flame
+                className={
+                  data.stats.currentStreak > 0
+                    ? "size-3.5 text-count-learn"
+                    : "size-3.5 text-muted-foreground/40"
+                }
+              />
+              <strong className="font-medium text-foreground">{data.stats.currentStreak}</strong>{" "}
+              day streak
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" onClick={openCreateDeck}>
+            <Plus className="size-3.5" /> New deck
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => openCramDialog()}>
+            <Zap className="size-3.5 text-count-learn" /> Cram
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => openImportExport("apkg")}>
+            <Upload className="size-3.5" /> Import
+          </Button>
+        </div>
+      </header>
+
+      <div className="flex items-center justify-between border-b border-border px-2 pb-2 text-[11px] font-medium text-muted-foreground sm:px-3">
+        <span className="flex-1">Name</span>
+        <div className="flex items-center gap-2 sm:gap-4 pr-[26px] sm:pr-[80px]">
+          <span className="w-9 text-right">New</span>
+          <span className="w-11 text-right">Learn</span>
+          <span className="w-9 text-right">Due</span>
+          <span className="hidden w-11 text-right sm:inline">Total</span>
         </div>
       </div>
+
       <div>
         {flatNodes.map((node) => {
           const deck = node.deck;

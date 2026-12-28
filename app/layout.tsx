@@ -13,6 +13,7 @@ import ImageOcclusionDialog from "@/components/ImageOcclusionDialog";
 import ImportExportDialog from "@/components/ImportExportDialog";
 import PreferencesDialog from "@/components/PreferencesDialog";
 import AboutDialog from "@/components/AboutDialog";
+import MobileNav from "@/components/MobileNav";
 import Toaster from "@/components/Toaster";
 import "./globals.css";
 
@@ -28,8 +29,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f7f9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0d1016" },
+    { media: "(prefers-color-scheme: light)", color: "#f9f8f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#121211" },
   ],
 };
 
@@ -44,7 +45,8 @@ export default function RootLayout({
         <MenuBar />
         <ThemeProvider>
           <Options />
-          <main className="flex flex-1 flex-col">{children}</main>
+          <main className="flex flex-1 flex-col pb-16 sm:pb-0">{children}</main>
+          <MobileNav />
           <ProfilePicker />
           <CardEditorDialog />
           <CreateDeckDialog />
