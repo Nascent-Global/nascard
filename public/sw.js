@@ -1,5 +1,17 @@
-const CACHE_NAME = "nascard-offline-v1";
-const PRECACHE_URLS = ["/", "/browse", "/stats", "/study", "/import", "/manifest.json", "/icon.svg"];
+const CACHE_NAME = "nascard-offline-v3";
+const PRECACHE_URLS = [
+  "/",
+  "/browse",
+  "/stats",
+  "/study",
+  "/import",
+  "/manifest.json",
+  "/favicon.svg",
+  "/brand/icon-light.svg",
+  "/brand/icon-dark.svg",
+  "/brand/horizontal-light.svg",
+  "/brand/horizontal-dark.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
