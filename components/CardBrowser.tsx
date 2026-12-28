@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
@@ -42,7 +42,7 @@ import {
 import { formatDueRelative, formatIntervalDays } from "@/lib/srs/sm2";
 import { renderClozeText, stripClozeSyntax } from "@/lib/srs/cloze";
 import { isTtsSupported, speakText } from "@/lib/media/tts";
-import { isTypingTarget } from "./logic/handleKeyboard";
+import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
 import { useAppStore } from "@/store/appStore";
 import { confirmAction } from "@/store/confirmStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
@@ -175,7 +175,41 @@ export default function CardBrowser() {
     [filteredCards, focusedId]
   );
 
-  // Keyboard-driven browser navigation (j/k/ArrowUp/ArrowDown, Enter/e edit, s suspend, * star, / search)
+  /** Moves the real focus along, so the row scrolls into view and screen readers read it */
+  const focusRow = useCallback((id: string | undefined) => {
+    if (!id) return;
+    setFocusedId(id);
+    document.getElementById(`card-row-${id}`)?.focus();
+  }, []);
+
+  const toggleRow = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const deleteWithConfirm = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const count = `${ids.length} ${ids.length === 1 ? "card" : "cards"}`;
+      const confirmed = await confirmAction({
+        title: ids.length === 1 ? "Delete card?" : "Delete cards?",
+        message: `${count} will be deleted. This cannot be undone.`,
+        confirmLabel: ids.length === 1 ? "Delete card" : "Delete cards",
+        destructive: true,
+      });
+      if (!confirmed) return;
+      await deleteCards(ids);
+      toast(`Deleted ${count}`, "info");
+      setSelectedIds(new Set());
+    },
+    [toast]
+  );
+
+  // Page shortcuts. The full list is in AboutDialog.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isCardDialogOpen || isCommandPaletteOpen || isTypingTarget(e.target)) return;
@@ -196,13 +230,25 @@ export default function CardBrowser() {
 
       if (e.key === "j" || e.key === "ArrowDown") {
         e.preventDefault();
-        const next = filteredCards[Math.min(filteredCards.length - 1, idx + 1)];
-        if (next) setFocusedId(next.id);
+        // The first press steps onto the current row, later ones move on from it
+        const isOnRow = document.activeElement?.closest("[data-card-row]");
+        focusRow(filteredCards[Math.min(filteredCards.length - 1, isOnRow ? idx + 1 : idx)]?.id);
       } else if (e.key === "k" || e.key === "ArrowUp") {
         e.preventDefault();
-        const prev = filteredCards[Math.max(0, idx - 1)];
-        if (prev) setFocusedId(prev.id);
-      } else if ((e.key === "Enter" || e.key.toLowerCase() === "e") && focusedCard) {
+        focusRow(filteredCards[Math.max(0, idx - 1)]?.id);
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        focusRow(filteredCards.at(e.key === "Home" ? 0 : -1)?.id);
+      } else if (e.key.toLowerCase() === "x" && focusedCard) {
+        e.preventDefault();
+        toggleRow(focusedCard.id);
+      } else if (e.key === "Delete" && focusedCard) {
+        e.preventDefault();
+        void deleteWithConfirm(selectedIds.size > 0 ? Array.from(selectedIds) : [focusedCard.id]);
+      } else if (
+        ((e.key === "Enter" && !isActivatable(e.target)) || e.key.toLowerCase() === "e") &&
+        focusedCard
+      ) {
         e.preventDefault();
         openEditCard(focusedCard.id);
       } else if (e.key.toLowerCase() === "s" && focusedCard) {
@@ -224,6 +270,10 @@ export default function CardBrowser() {
     focusedCard,
     openEditCard,
     toast,
+    focusRow,
+    toggleRow,
+    deleteWithConfirm,
+    selectedIds,
   ]);
 
   const activeFilterCount = (stateFilter !== "all" ? 1 : 0) + (tagFilter !== "all" ? 1 : 0);
@@ -243,15 +293,6 @@ export default function CardBrowser() {
     } else {
       setSelectedIds(new Set(filteredCards.map((c) => c.id)));
     }
-  };
-
-  const toggleRow = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   };
 
   const selectedArray = Array.from(selectedIds);
@@ -288,20 +329,6 @@ export default function CardBrowser() {
     setSelectedIds(new Set());
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedArray.length === 0) return;
-    const confirmed = await confirmAction({
-      title: "Delete cards?",
-      message: `${selectedArray.length} selected card(s) will be deleted. This cannot be undone.`,
-      confirmLabel: "Delete cards",
-      destructive: true,
-    });
-    if (!confirmed) return;
-    await deleteCards(selectedArray);
-    toast(`Deleted ${selectedArray.length} card(s)`, "info");
-    setSelectedIds(new Set());
-  };
-
   if (!cards) return <CardsSkeleton />;
 
   const deckOptions = decks.map((d) => ({ value: d.id, label: d.title }));
@@ -324,6 +351,12 @@ export default function CardBrowser() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" && focusedId) {
+              e.preventDefault();
+              focusRow(focusedId);
+            }
+          }}
           className="min-w-56 flex-1"
           slotProps={{
             input: {
@@ -404,7 +437,7 @@ export default function CardBrowser() {
               </MenuItem>
             ))}
           </Menu>
-          <Button color="error" onClick={() => void handleBulkDelete()}>
+          <Button color="error" onClick={() => void deleteWithConfirm(selectedArray)}>
             Delete
           </Button>
           <IconButton
@@ -473,10 +506,15 @@ export default function CardBrowser() {
                   return (
                     <TableRow
                       key={card.id}
+                      id={`card-row-${card.id}`}
+                      data-card-row=""
+                      // One tab stop for the whole table; arrow keys move between rows
+                      tabIndex={focusedId === card.id ? 0 : -1}
+                      onFocus={() => setFocusedId(card.id)}
                       onClick={() => handleRowClick(card.id)}
                       onDoubleClick={() => openEditCard(card.id)}
                       className={cn(
-                        "cursor-pointer transition-colors",
+                        "cursor-pointer transition-colors focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
                         focusedId === card.id ? "lg:bg-accent" : "hover:bg-muted",
                         card.suspended && "opacity-60"
                       )}
@@ -484,6 +522,7 @@ export default function CardBrowser() {
                       <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           size="small"
+                          tabIndex={focusedId === card.id ? 0 : -1}
                           checked={selectedIds.has(card.id)}
                           onChange={() => toggleRow(card.id)}
                           slotProps={{ input: { "aria-label": `Select card ${preview}` } }}

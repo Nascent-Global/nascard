@@ -505,7 +505,7 @@ export async function undoReview(previousCard: Card, reviewLogId: string): Promi
 }
 
 // ---------------------------------------------------------------------------
-// Single-Deck Sharing / Backup / Reset / Sample Data
+// Single-Deck Sharing / Backup / Reset
 // ---------------------------------------------------------------------------
 
 export async function buildSharedDeckPayload(deckId: string): Promise<SharedDeckPayload> {
@@ -647,82 +647,4 @@ export async function restoreDatabase(
       if (media?.length) await db.media.bulkPut(media);
     }
   );
-}
-
-export async function seedSampleDeck(profileId: string): Promise<Deck> {
-  let deckTitle = "Getting Started";
-  const exists = await db.decks
-    .where("profileId")
-    .equals(profileId)
-    .filter((d) => d.title.toLowerCase() === deckTitle.toLowerCase())
-    .first();
-  if (exists) {
-    deckTitle = `Getting Started (${Math.floor(Math.random() * 90 + 10)})`;
-  }
-
-  const deck = await createDeck({
-    profileId,
-    title: deckTitle,
-    description: "Sample flashcards demonstrating Markdown, code blocks, math, cloze, and SM-2 study.",
-  });
-
-  const sampleCards: Array<{
-    question: string;
-    answer: string;
-    tags: string[];
-    cardType?: CardType;
-    clozeIndex?: number;
-  }> = [
-    {
-      question: "What is the **capital of Nepal**?",
-      answer: "**Kathmandu** — located in the Kathmandu Valley in the foothills of the Himalayas.",
-      tags: ["geography", "sample"],
-    },
-    {
-      question:
-        "The SM-2 algorithm starts every new card with an ease factor of {{c1::2.5}} and enforces a minimum floor of {{c2::1.3::lowest ease}}.",
-      answer: "Default ease is 2.5; it never drops below 1.3.",
-      tags: ["srs", "cloze", "sample"],
-      cardType: "cloze",
-      clozeIndex: 1,
-    },
-    {
-      question: "Write the **quadratic formula** in math notation.",
-      answer: "$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$",
-      tags: ["math", "sample"],
-    },
-    {
-      question: "What is the time complexity of **binary search** on a sorted array?",
-      answer:
-        "$O(\\log n)$ time and $O(1)$ iterative space.\n\n```ts\nfunction binarySearch(arr: number[], target: number) {\n  let l = 0, r = arr.length - 1;\n  while (l <= r) {\n    const mid = (l + r) >> 1;\n    if (arr[mid] === target) return mid;\n    arr[mid] < target ? (l = mid + 1) : (r = mid - 1);\n  }\n  return -1;\n}\n```",
-      tags: ["algorithms", "code", "sample"],
-    },
-    {
-      question: "Which keyboard shortcuts control a **study session**?",
-      answer:
-        "| Key | Action |\n| :--- | :--- |\n| `Space` / `Enter` | Show answer |\n| `1` – `4` | Rate Again / Hard / Good / Easy |\n| `Ctrl+Z` | Undo last review |\n| `E` | Edit card |\n| `S` | Suspend card |",
-      tags: ["shortcuts", "sample"],
-    },
-  ];
-
-  const base = Date.now();
-  await db.cards.bulkAdd(
-    sampleCards.map((sc, i) => ({
-      id: crypto.randomUUID(),
-      profileId,
-      deckId: deck.id,
-      question: sc.question,
-      answer: sc.answer,
-      tags: sc.tags,
-      isStarred: i === 0,
-      suspended: false,
-      cardType: sc.cardType ?? "basic",
-      clozeIndex: sc.clozeIndex,
-      ...createInitialCardFields(base + i),
-      createdAt: base + i,
-      updatedAt: base + i,
-    }))
-  );
-
-  return deck;
 }

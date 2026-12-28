@@ -2,7 +2,11 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db/database";
+import type { Deck } from "@/lib/db/types";
 import { useAppStore } from "@/store/appStore";
+
+/** One shared list: a new one on every render would re-run effects that depend on it, endlessly */
+const NO_DECKS: Deck[] = [];
 
 export function useActiveProfile() {
   const activeProfileId = useAppStore((s) => s.activeProfileId);
@@ -23,6 +27,6 @@ export function useProfileDecks(profileId: string | null | undefined) {
     useLiveQuery(async () => {
       if (!profileId) return [];
       return db.decks.where("profileId").equals(profileId).sortBy("title");
-    }, [profileId]) ?? []
+    }, [profileId]) ?? NO_DECKS
   );
 }

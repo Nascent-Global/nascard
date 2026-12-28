@@ -165,6 +165,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-dvh overflow-hidden">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-on-brand focus:not-sr-only focus:absolute focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
       <nav
         aria-label="Main"
         className="hidden w-20 shrink-0 flex-col items-center gap-3 overflow-y-auto bg-muted py-4 sm:flex"
@@ -184,7 +190,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none"
+        >
           {children}
           {/* Keeps the last row clear of the floating button */}
           <div aria-hidden="true" className="h-24 shrink-0 sm:hidden" />

@@ -45,6 +45,7 @@ declare module "@mui/material/Button" {
 const brand: BrandColor = { main: YELLOW, hover: "#F2C400", contrastText: INK };
 
 const PILL = 999;
+const INSET_FOCUS_RING = { "&.Mui-focusVisible": { outlineOffset: -2 } };
 
 export const theme = createTheme({
   cssVariables: { colorSchemeSelector: "class" },
@@ -138,6 +139,9 @@ export const theme = createTheme({
         }),
       },
     },
+    // Lists and menus scroll, which would cut off a ring drawn outside the item
+    MuiListItemButton: { styleOverrides: { root: INSET_FOCUS_RING } },
+    MuiMenuItem: { styleOverrides: { root: INSET_FOCUS_RING } },
     MuiFab: {
       styleOverrides: {
         root: ({ theme }) => ({

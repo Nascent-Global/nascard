@@ -6,6 +6,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type KeyboardEvent,
   type Ref,
 } from "react";
 import { defaultKeymap, history, historyKeymap, indentMore } from "@codemirror/commands";
@@ -112,9 +113,19 @@ const editorTheme = EditorView.theme({
   },
 });
 
-/** Indents inside lists and code. Elsewhere Tab moves to the next field. */
+const MAX_INDENT = 8;
+
+/**
+ * Indents a list item or a line of code while the caret is at its start. Anywhere else, and once a
+ * line is fully indented, Tab moves to the next field, so the editor never traps the keyboard.
+ */
 function indentInBlock(view: EditorView): boolean {
   const { state } = view;
+  const line = state.doc.lineAt(state.selection.main.head);
+  const before = line.text.slice(0, state.selection.main.head - line.from);
+  const isAtStart = /^\s*(?:(?:[-*+]|\d+[.)])\s*)?$/.test(before);
+  const indent = line.text.length - line.text.trimStart().length;
+  if (state.selection.main.empty && (!isAtStart || indent >= MAX_INDENT)) return false;
   let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(
     state.selection.main.head,
     -1
@@ -139,6 +150,7 @@ export default function MarkdownEditor({
   const viewRef = useRef<EditorView | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [activeTool, setActiveTool] = useState(0);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const toast = useAppStore((s) => s.toast);
 
@@ -354,6 +366,26 @@ export default function MarkdownEditor({
     ...(cloze ? [] : [clozeTool]),
   ];
 
+  /** One tab stop for all tools, so Tab goes quickly from one text field to the next */
+  const toolProps = (index: number) => ({
+    tabIndex: index === activeTool ? 0 : -1,
+    onFocus: () => setActiveTool(index),
+  });
+  const moreIndex = mainTools.length;
+  const previewIndex = moreIndex + 1;
+
+  const handleToolbarKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const target = {
+      ArrowRight: (activeTool + 1) % (previewIndex + 1),
+      ArrowLeft: (activeTool + previewIndex) % (previewIndex + 1),
+      Home: 0,
+      End: previewIndex,
+    }[e.key];
+    if (target === undefined) return;
+    e.preventDefault();
+    e.currentTarget.querySelectorAll("button")[target]?.focus();
+  };
+
   return (
     <div className="flex flex-col overflow-hidden shrink-0 rounded-lg border border-outline bg-card focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-primary">
       <input
@@ -369,10 +401,22 @@ export default function MarkdownEditor({
       />
 
       {/* Toolbar */}
-      <div className="flex items-center justify-between gap-2 px-1.5 pt-1.5">
+      <div
+        role="toolbar"
+        aria-label="Formatting"
+        onKeyDown={handleToolbarKeyDown}
+        className="flex items-center justify-between gap-2 px-1.5 pt-1.5"
+      >
         <div className="flex items-center">
-          {mainTools.map(({ icon: Icon, label, action }) => (
-            <IconButton key={label} size="small" onClick={action} title={label} aria-label={label}>
+          {mainTools.map(({ icon: Icon, label, action }, index) => (
+            <IconButton
+              key={label}
+              size="small"
+              onClick={action}
+              title={label}
+              aria-label={label}
+              {...toolProps(index)}
+            >
               <Icon fontSize="small" />
             </IconButton>
           ))}
@@ -382,37 +426,45 @@ export default function MarkdownEditor({
             title="More formatting"
             aria-label="More formatting"
             aria-haspopup="menu"
+            {...toolProps(moreIndex)}
             aria-expanded={menuAnchor !== null}
           >
             <MoreHorizIcon fontSize="small" />
           </IconButton>
-          <Menu
-            anchorEl={menuAnchor}
-            open={menuAnchor !== null}
-            onClose={() => setMenuAnchor(null)}
-            // The chosen action moves focus to the text field itself
-            disableRestoreFocus
-          >
-            {moreTools.map(({ icon: Icon, label, action }) => (
-              <MenuItem
-                key={label}
-                onClick={() => {
-                  setMenuAnchor(null);
-                  setTimeout(action, 0);
-                }}
-              >
-                <ListItemIcon>
-                  <Icon fontSize="small" />
-                </ListItemIcon>
-                {label}
-              </MenuItem>
-            ))}
-          </Menu>
         </div>
-        <Button size="small" aria-pressed={showPreview} onClick={() => setShowPreview((p) => !p)}>
+        <Button
+          size="small"
+          aria-pressed={showPreview}
+          onClick={() => setShowPreview((p) => !p)}
+          {...toolProps(previewIndex)}
+        >
           {showPreview ? "Hide preview" : "Preview"}
         </Button>
       </div>
+
+      {/* Outside the toolbar, or its arrow keys would also move between the tools */}
+      <Menu
+        anchorEl={menuAnchor}
+        open={menuAnchor !== null}
+        onClose={() => setMenuAnchor(null)}
+        // The chosen action moves focus to the text field itself
+        disableRestoreFocus
+      >
+        {moreTools.map(({ icon: Icon, label, action }) => (
+          <MenuItem
+            key={label}
+            onClick={() => {
+              setMenuAnchor(null);
+              setTimeout(action, 0);
+            }}
+          >
+            <ListItemIcon>
+              <Icon fontSize="small" />
+            </ListItemIcon>
+            {label}
+          </MenuItem>
+        ))}
+      </Menu>
 
       {/* Body */}
       <div
@@ -424,6 +476,10 @@ export default function MarkdownEditor({
         <div ref={containerRef} className="min-w-0 text-base" />
         {showPreview && (
           <div
+            role="region"
+            aria-label="Preview"
+            // Focusable so the keyboard can scroll it
+            tabIndex={0}
             className="max-h-80 overflow-y-auto border-t border-border p-3 md:border-t-0"
           >
             <MarkdownContent content={value} />

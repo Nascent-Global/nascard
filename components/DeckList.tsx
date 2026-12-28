@@ -1,26 +1,27 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, type Ref } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import FireIcon from "@mui/icons-material/LocalFireDepartment";
 import UploadIcon from "@mui/icons-material/FileUploadOutlined";
 import Deck from "./Deck";
 import { PageMessage } from "./common";
 import { DecksSkeleton } from "./skeletons";
-import { db, seedSampleDeck } from "@/lib/db/database";
+import { db } from "@/lib/db/database";
 import { computeDeckCounts, computeStatistics, getStudyDayStart } from "@/lib/srs/sm2";
 import { buildDeckTree, flattenDeckTree } from "@/lib/srs/deckTree";
 import { useAppStore } from "@/store/appStore";
 import { useDeckStore } from "@/store/createDeckStore";
+import { isTypingTarget } from "./logic/handleKeyboard";
 import { useActiveProfile } from "./logic/useActiveProfile";
 
 export default function DeckList() {
   const profile = useActiveProfile();
+  const listRef = useRef<HTMLUListElement>(null);
   const openAddCard = useAppStore((s) => s.openAddCard);
   const openDeckSettings = useAppStore((s) => s.openDeckSettings);
   const openShareDeck = useAppStore((s) => s.openShareDeck);
@@ -29,7 +30,6 @@ export default function DeckList() {
   const collapsedDeckPaths = useAppStore((s) => s.collapsedDeckPaths);
   const toggleDeckCollapsed = useAppStore((s) => s.toggleDeckCollapsed);
   const openCreateDeck = useDeckStore((s) => s.openDialog);
-  const toast = useAppStore((s) => s.toast);
 
   const data = useLiveQuery(async () => {
     if (!profile) return null;
@@ -57,11 +57,33 @@ export default function DeckList() {
     return flattenDeckTree(tree, new Set(collapsedDeckPaths));
   }, [data, collapsedDeckPaths]);
 
-  const handleLoadSample = async () => {
-    if (!profile) return;
-    const d = await seedSampleDeck(profile.id);
-    toast(`Created sample deck "${d.title}" with 5 cards`, "success");
-  };
+  // Arrow keys move between decks; Right and Left show and hide subdecks
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target)) return;
+      const rows = Array.from(listRef.current?.children ?? []);
+      const current = rows.findIndex((row) => row.contains(document.activeElement));
+
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const next =
+          current === -1
+            ? 0
+            : Math.max(0, Math.min(rows.length - 1, current + (e.key === "ArrowDown" ? 1 : -1)));
+        const target = rows[next]?.querySelector<HTMLElement>("a, button");
+        if (!target) return;
+        e.preventDefault();
+        target.focus();
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        const toggle = rows[current]?.querySelector<HTMLElement>("[data-subdeck-toggle]");
+        if (toggle && toggle.getAttribute("aria-expanded") === String(e.key === "ArrowLeft")) {
+          e.preventDefault();
+          toggle.click();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (!profile || data === undefined || data === null) {
     return <DecksSkeleton />;
@@ -76,21 +98,14 @@ export default function DeckList() {
             <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDeck}>
               New deck
             </Button>
-            <Button
-              variant="tonal"
-              startIcon={<AutoAwesomeIcon />}
-              onClick={() => void handleLoadSample()}
-            >
-              Load sample
-            </Button>
-            <Button startIcon={<UploadIcon />} onClick={() => openImportExport("import")}>
+            <Button variant="tonal" startIcon={<UploadIcon />} onClick={() => openImportExport("import")}>
               Import file
             </Button>
           </div>
         }
       >
         Create your first deck (use <code className="font-mono">Parent::Child</code> for subdecks),
-        import CSV, JSON or <code className="font-mono">.apkg</code>, or start with a sample deck.
+        or import CSV, JSON or <code className="font-mono">.apkg</code>.
       </PageMessage>
     );
   }
@@ -120,7 +135,12 @@ export default function DeckList() {
         </div>
       </header>
 
-      <Paper variant="outlined" component="ul" className="overflow-hidden rounded-2xl">
+      <Paper
+        ref={listRef as Ref<never>}
+        variant="outlined"
+        component="ul"
+        className="overflow-hidden rounded-2xl"
+      >
         {flatNodes.map((node) => {
           const deck = node.deck;
           return (

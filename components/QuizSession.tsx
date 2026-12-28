@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -23,11 +23,17 @@ import { buildQuizQuestions, type QuizQuestion } from "@/lib/srs/quiz";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { isTtsSupported, speakText, stopSpeaking } from "@/lib/media/tts";
 import { useActiveProfile } from "./logic/useActiveProfile";
-import { isTypingTarget } from "./logic/handleKeyboard";
+import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
+import { useFocusRecovery } from "./logic/useFocusRecovery";
 import { cn } from "@/lib/utils";
 
 export default function QuizSession() {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const quizRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
+  /** First option, then "Next question", then the main action of the results */
+  const mainActionRef = useRef<HTMLButtonElement>(null);
   const deckId = searchParams.get("deckId");
   const limitParam = Math.max(1, Math.min(100, Number(searchParams.get("limit") ?? 15) || 15));
   const profile = useActiveProfile();
@@ -104,10 +110,37 @@ export default function QuizSession() {
     setFinished(false);
   };
 
+  useFocusRecovery(
+    quizRef,
+    mainActionRef,
+    `${currentQ ? currentIdx : "loading"}-${selectedIdx !== null}-${finished}`
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target) || finished || !currentQ) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === "Escape" && !e.repeat && !document.fullscreenElement) {
+        e.preventDefault();
+        router.push("/");
+        return;
+      }
+      if (finished || !currentQ) return;
+
+      if (e.repeat && (e.key === "Enter" || e.code === "Space")) {
+        // Holding the key must not run through the questions
+        e.preventDefault();
+        return;
+      }
+
+      if (selectedIdx === null && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const options = Array.from(optionsRef.current?.querySelectorAll("button") ?? []);
+        const current = options.findIndex((option) => option === document.activeElement);
+        const next = current + (e.key === "ArrowDown" ? 1 : -1);
+        e.preventDefault();
+        options[Math.max(0, Math.min(options.length - 1, next))]?.focus();
+        return;
+      }
 
       if (selectedIdx === null && ["1", "2", "3", "4"].includes(e.key)) {
         const idx = Number(e.key) - 1;
@@ -115,7 +148,7 @@ export default function QuizSession() {
           e.preventDefault();
           handleSelect(idx);
         }
-      } else if (selectedIdx !== null && (e.key === "Enter" || e.code === "Space")) {
+      } else if (selectedIdx !== null && (e.key === "Enter" || e.code === "Space") && !isActivatable(e.target)) {
         e.preventDefault();
         handleNext();
       } else if (e.key.toLowerCase() === "v" && isTtsSupported()) {
@@ -125,7 +158,7 @@ export default function QuizSession() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finished, currentQ, selectedIdx, handleSelect, handleNext]);
+  }, [finished, currentQ, selectedIdx, handleSelect, handleNext, router]);
 
   const progressPct = useMemo(() => {
     if (!questions || questions.length === 0) return 0;
@@ -153,7 +186,10 @@ export default function QuizSession() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-3 pb-4 sm:px-6">
+    <div
+      ref={quizRef}
+      className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-3 pb-4 sm:px-6"
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1">
           <IconButton component={Link} href="/" aria-label="Back to decks" edge="start">
@@ -191,6 +227,7 @@ export default function QuizSession() {
           <div className="flex flex-wrap justify-center gap-2">
             {missedCards.length > 0 && (
               <Button
+                ref={mainActionRef}
                 variant="contained"
                 startIcon={<ReplayIcon />}
                 onClick={() => handleRestart(true)}
@@ -198,7 +235,11 @@ export default function QuizSession() {
                 Retry missed ({missedCards.length})
               </Button>
             )}
-            <Button variant="tonal" onClick={() => handleRestart(false)}>
+            <Button
+              ref={missedCards.length > 0 ? undefined : mainActionRef}
+              variant="tonal"
+              onClick={() => handleRestart(false)}
+            >
               New quiz
             </Button>
             <Button component={Link} href="/">
@@ -225,7 +266,7 @@ export default function QuizSession() {
               </div>
             </Paper>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div ref={optionsRef} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {currentQ.options.map((opt, idx) => {
                 const isSelected = selectedIdx === idx;
                 const isCorrect = opt.isCorrect;
@@ -233,6 +274,7 @@ export default function QuizSession() {
                 return (
                   <ButtonBase
                     key={idx}
+                    ref={idx === 0 && !showResult ? mainActionRef : undefined}
                     disabled={showResult}
                     onClick={() => handleSelect(idx)}
                     className={cn(
@@ -260,6 +302,7 @@ export default function QuizSession() {
 
             {selectedIdx !== null && (
               <Button
+                ref={mainActionRef}
                 variant="contained"
                 size="large"
                 fullWidth

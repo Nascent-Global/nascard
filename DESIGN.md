@@ -151,3 +151,8 @@ Say what happened for the user, not how it works. Do not mention storage, databa
 - Keep focus visible. The theme draws a 2px `primary` ring on MUI controls.
 - Controls that appear on hover must also appear on keyboard focus and on touch screens.
 - Page shortcuts must ignore events where `isTypingTarget()` is true. It covers fields, menus and dialogs.
+- `Enter` and `Space` belong to the focused control. Page shortcuts that use them must also check `isActivatable()`.
+- When a step replaces the button that was just used, move focus to the next main action with `useFocusRecovery()`.
+- Long lists and toolbars are one tab stop, and arrow keys move inside them. See `CardBrowser.tsx` and `MarkdownEditor.tsx`.
+- Anything done by dragging needs a keyboard way too, like the boxes in `ImageOcclusionDialog.tsx`.
+- List every shortcut in `AboutDialog.tsx`.

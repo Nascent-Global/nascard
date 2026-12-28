@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -38,7 +38,8 @@ import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { isTtsSupported, speakText, stopSpeaking } from "@/lib/media/tts";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
-import { isTypingTarget } from "./logic/handleKeyboard";
+import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
+import { useFocusRecovery } from "./logic/useFocusRecovery";
 import { cn } from "@/lib/utils";
 
 interface UndoEntry {
@@ -47,6 +48,7 @@ interface UndoEntry {
 }
 
 export default function StudySession() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const deckId = searchParams.get("deckId");
   const mode = searchParams.get("mode");
@@ -86,6 +88,10 @@ export default function StudySession() {
   const [swipeHint, setSwipeHint] = useState<"again" | "good" | "easy" | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const cardStartedAtRef = useRef<number>(Date.now());
+  const sessionRef = useRef<HTMLDivElement>(null);
+  const cardScrollRef = useRef<HTMLDivElement>(null);
+  /** The main action of the current step: show the answer, rate it Good, or leave */
+  const mainActionRef = useRef<HTMLButtonElement & HTMLAnchorElement>(null);
 
   const scheduleOptions = useMemo(
     () => ({
@@ -333,6 +339,12 @@ export default function StudySession() {
     toast("Card suspended (un-suspend in Browse)", "info");
   }, [activeCard, isCramMode, toast]);
 
+  useFocusRecovery(
+    sessionRef,
+    mainActionRef,
+    `${data ? "ready" : "loading"}-${activeCard?.id ?? "done"}-${revealed}-${sessionReviewed}`
+  );
+
   // Study keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -347,11 +359,33 @@ export default function StudySession() {
         return;
       }
 
-      if (isCtrl || e.altKey || !activeCard) return;
+      if (isCtrl || e.altKey) return;
 
-      if (!revealed && (e.code === "Space" || e.key === "Enter")) {
+      // Full screen has its own use for Escape
+      if (e.key === "Escape" && !e.repeat && !document.fullscreenElement) {
         e.preventDefault();
-        setRevealed(true);
+        router.push("/");
+        return;
+      }
+
+      if (!activeCard) return;
+
+      if (e.code === "Space" || e.key === "Enter") {
+        if (e.repeat) {
+          // Holding the key must not run through the cards
+          e.preventDefault();
+        } else if (!revealed && !isActivatable(e.target)) {
+          e.preventDefault();
+          setRevealed(true);
+        }
+        return;
+      }
+
+      const scrollBy = { ArrowDown: 0.2, ArrowUp: -0.2, PageDown: 0.9, PageUp: -0.9 }[e.key];
+      if (scrollBy !== undefined && !(e.target instanceof HTMLMediaElement)) {
+        const card = cardScrollRef.current;
+        e.preventDefault();
+        card?.scrollBy({ top: card.clientHeight * scrollBy });
         return;
       }
 
@@ -403,10 +437,11 @@ export default function StudySession() {
     handleToggleStar,
     handleSuspend,
     openEditCard,
+    router,
   ]);
 
   const backToDecks = (
-    <Button variant="contained" component={Link} href="/">
+    <Button ref={mainActionRef} variant="contained" component={Link} href="/">
       Back to decks
     </Button>
   );
@@ -495,11 +530,14 @@ export default function StudySession() {
   ];
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-4 px-4 py-3 sm:px-6 sm:py-5">
+    <div
+      ref={sessionRef}
+      className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-4 px-4 py-3 sm:px-6 sm:py-5"
+    >
       {/* Header bar */}
       <div className="flex shrink-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1">
-          <IconButton component={Link} href="/" aria-label="Back to decks" edge="start">
+          <IconButton component={Link} href="/" aria-label="Back to decks" title="Back to decks (Esc)" edge="start">
             <ArrowBackIcon />
           </IconButton>
           <Typography variant="h2" component="h1" noWrap>
@@ -625,6 +663,7 @@ export default function StudySession() {
                   Back to decks
                 </Button>
                 <Button
+                  ref={mainActionRef}
                   variant="contained"
                   startIcon={<AddIcon />}
                   onClick={() => openAddCard(data.deck!.id)}
@@ -696,6 +735,7 @@ export default function StudySession() {
 
             {/* Front & Back */}
             <div
+              ref={cardScrollRef}
               className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-6 py-10 sm:px-12 [&>:first-child]:mt-auto [&>:last-child]:mb-auto"
               onClick={(e) => {
                 if (!revealed && activeCard.cardType !== "type" && !isTypingTarget(e.target)) {
@@ -730,6 +770,10 @@ export default function StudySession() {
                     label="Your answer"
                     value={typedAnswer}
                     onChange={(e) => setTypedAnswer(e.target.value)}
+                    onKeyDown={(e) => {
+                      // Leaves the field, so the card shortcuts work again
+                      if (e.key === "Escape") (e.target as HTMLElement).blur();
+                    }}
                     helperText="Press Enter to check"
                     autoFocus
                     autoComplete="off"
@@ -802,6 +846,7 @@ export default function StudySession() {
           <div className="shrink-0">
             {!revealed ? (
               <Button
+                ref={activeCard.cardType === "type" ? undefined : mainActionRef}
                 variant="contained"
                 size="large"
                 fullWidth
@@ -816,6 +861,7 @@ export default function StudySession() {
                 {ratingButtons.map(({ rating, label, cramHint, className }) => (
                   <ButtonBase
                     key={rating}
+                    ref={rating === 3 ? mainActionRef : undefined}
                     disabled={isRating}
                     onClick={() => void handleRate(rating)}
                     className={cn(

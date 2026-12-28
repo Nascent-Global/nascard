@@ -5,6 +5,7 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import DeleteIcon from "@mui/icons-material/DeleteOutlined";
+import AddIcon from "@mui/icons-material/Add";
 import AddPhotoIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
 import AppDialog from "./AppDialog";
 import SelectField from "./SelectField";
@@ -41,6 +42,7 @@ export default function ImageOcclusionDialog() {
   const [saving, setSaving] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const addBoxRef = useRef<HTMLButtonElement>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -55,17 +57,28 @@ export default function ImageOcclusionDialog() {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-    const preferred =
-      defaultDeckId && decks.some((d) => d.id === defaultDeckId)
-        ? defaultDeckId
-        : decks[0]?.id ?? "";
-    setDeckId(preferred);
-  }, [isOpen, defaultDeckId, decks]);
+    setDeckId(defaultDeckId ?? "");
+  }, [isOpen, defaultDeckId]);
+
+  // Apart from the reset above: decks can load or change while the dialog is open, and that must
+  // not throw away the image and its boxes
+  useEffect(() => {
+    if (!isOpen || decks.length === 0) return;
+    setDeckId((prev) => (decks.some((d) => d.id === prev) ? prev : decks[0].id));
+  }, [isOpen, decks]);
 
   useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
+  }, [previewUrl]);
+
+  // The file field is gone once an image is chosen, so focus moves to the next step. The delay
+  // lets the system file window hand focus back first.
+  useEffect(() => {
+    if (!previewUrl) return;
+    const id = setTimeout(() => addBoxRef.current?.focus(), 0);
+    return () => clearTimeout(id);
   }, [previewUrl]);
 
   const handleFile = (file: File) => {
@@ -141,6 +154,48 @@ export default function ImageOcclusionDialog() {
     setDraftBox(null);
   };
 
+  const addBox = () => {
+    const id = crypto.randomUUID();
+    // Each new box is a little lower, so it does not cover the last one
+    const y = 10 + (boxes.length % 7) * 11;
+    setBoxes((prev) => [...prev, { id, x: 35, y, w: 30, h: 9, label: `Box ${prev.length + 1}` }]);
+    setTimeout(() => document.getElementById(`occ-box-${id}`)?.focus(), 0);
+  };
+
+  const removeBox = (id: string) => {
+    setBoxes((prev) => prev.filter((b) => b.id !== id));
+    addBoxRef.current?.focus();
+  };
+
+  /** Arrow keys move a box, Shift+arrow keys resize it, Delete removes it */
+  const handleBoxKeyDown = (e: React.KeyboardEvent, id: string) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      removeBox(id);
+      return;
+    }
+    const direction = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }[e.key];
+    if (!direction) return;
+    e.preventDefault();
+    const [dx, dy] = direction;
+    const clamp = (n: number, min: number, max: number) =>
+      Number(Math.max(min, Math.min(max, n)).toFixed(2));
+    setBoxes((prev) =>
+      prev.map((b) => {
+        if (b.id !== id) return b;
+        return e.shiftKey
+          ? { ...b, w: clamp(b.w + dx, 2, 100 - b.x), h: clamp(b.h + dy, 2, 100 - b.y) }
+          : { ...b, x: clamp(b.x + dx, 0, 100 - b.w), y: clamp(b.y + dy, 0, 100 - b.h) };
+      })
+    );
+  };
+
   const handleGenerate = async () => {
     if (!profile || !deckId || !mediaFile || boxes.length === 0) return;
     setSaving(true);
@@ -188,7 +243,7 @@ export default function ImageOcclusionDialog() {
       open={isOpen}
       onClose={closeDialog}
       title="Image occlusion"
-      description="Upload a diagram, drag rectangles over the labels to hide, and get one flashcard per box."
+      description="Choose a diagram, cover the labels to hide with boxes, and get one card per box."
       maxWidth="md"
       fullScreenOnMobile
       actions={
@@ -266,6 +321,15 @@ export default function ImageOcclusionDialog() {
               {[...boxes, ...(draftBox ? [draftBox] : [])].map((b, i) => (
                 <div
                   key={b.id}
+                  {...(b.id !== "draft" && {
+                    id: `occ-box-${b.id}`,
+                    tabIndex: 0,
+                    role: "group",
+                    "aria-roledescription": "movable box",
+                    "aria-label": `Box ${i + 1}, ${Math.round(b.x)}% from the left, ${Math.round(b.y)}% from the top, ${Math.round(b.w)}% wide, ${Math.round(b.h)}% high`,
+                    "aria-describedby": "occ-box-help",
+                    onKeyDown: (e: React.KeyboardEvent) => handleBoxKeyDown(e, b.id),
+                  })}
                   style={{
                     left: `${b.x}%`,
                     top: `${b.y}%`,
@@ -273,7 +337,7 @@ export default function ImageOcclusionDialog() {
                     height: `${b.h}%`,
                   }}
                   className={cn(
-                    "pointer-events-none absolute flex items-center justify-center rounded-[2px] border-2 text-xs font-bold",
+                    "pointer-events-none absolute flex items-center justify-center rounded-[2px] border-2 text-xs font-bold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-easy",
                     b.id === "draft"
                       ? "border-easy bg-easy/25"
                       : "border-on-brand bg-brand/85 text-on-brand"
@@ -283,24 +347,42 @@ export default function ImageOcclusionDialog() {
                 </div>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">
-              Drag on the image to draw boxes. Each box becomes a card.
+            <p id="occ-box-help" className="text-center text-xs text-muted-foreground">
+              Drag on the image, or add a box and use the arrow keys to move it. Hold Shift to
+              resize, press Delete to remove.
             </p>
           </div>
 
           <div className="flex flex-col gap-3">
             <div className="flex min-h-8 items-center justify-between text-sm font-medium">
               <span>Boxes ({boxes.length})</span>
-              {boxes.length > 0 && (
-                <Button size="small" onClick={() => setBoxes([])}>
-                  Clear all
+              <div className="flex gap-1">
+                {boxes.length > 0 && (
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setBoxes([]);
+                      addBoxRef.current?.focus();
+                    }}
+                  >
+                    Clear all
+                  </Button>
+                )}
+                <Button
+                  ref={addBoxRef}
+                  size="small"
+                  variant="tonal"
+                  startIcon={<AddIcon />}
+                  onClick={addBox}
+                >
+                  Add box
                 </Button>
-              )}
+              </div>
             </div>
             <div className="flex max-h-56 flex-col gap-3 overflow-y-auto pt-2">
               {boxes.length === 0 ? (
                 <p className="py-4 text-center text-xs text-muted-foreground">
-                  Draw your first box on the image.
+                  No boxes yet.
                 </p>
               ) : (
                 boxes.map((b, idx) => (
@@ -318,7 +400,7 @@ export default function ImageOcclusionDialog() {
                     />
                     <IconButton
                       size="small"
-                      onClick={() => setBoxes((prev) => prev.filter((item) => item.id !== b.id))}
+                      onClick={() => removeBox(b.id)}
                       aria-label={`Delete box ${idx + 1}`}
                     >
                       <DeleteIcon fontSize="small" />

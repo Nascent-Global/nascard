@@ -544,7 +544,11 @@ export default function ImportExportDialog() {
                     label="First row is a header"
                     slotProps={{ typography: { variant: "body2" } }}
                   />
-                <div className="max-h-36 overflow-auto rounded-lg border border-border">
+                <div
+                  role="region"
+                  aria-label="File preview"
+                  tabIndex={0}
+                  className="max-h-36 overflow-auto rounded-lg border border-border">
                   <table className="w-full text-xs">
                     <tbody>
                       {parsedCsv.rows.slice(0, 5).map((r, ri) => (

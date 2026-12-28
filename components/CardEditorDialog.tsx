@@ -100,13 +100,16 @@ export default function CardEditorDialog() {
       setIsStarred(false);
       setSuspended(false);
       setAudioMediaId(undefined);
-      const preferred =
-        defaultCardDeckId && decks.some((d) => d.id === defaultCardDeckId)
-          ? defaultCardDeckId
-          : decks[0]?.id ?? "";
-      setDeckId(preferred);
+      setDeckId(defaultCardDeckId ?? "");
     }
-  }, [isOpen, editingCardId, editingCard, defaultCardDeckId, decks]);
+  }, [isOpen, editingCardId, editingCard, defaultCardDeckId]);
+
+  // Apart from the reset above: decks can load or change while someone is typing, and that must
+  // not clear the card
+  useEffect(() => {
+    if (!isOpen || editingCardId || decks.length === 0) return;
+    setDeckId((prev) => (decks.some((d) => d.id === prev) ? prev : decks[0].id));
+  }, [isOpen, editingCardId, decks]);
 
   const addTag = (raw: string) => {
     const cleaned = raw.trim().replace(/^#/, "");

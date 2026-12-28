@@ -91,6 +91,7 @@ export default function Deck({
             <IconButton
               size="small"
               onClick={onToggleCollapse}
+              data-subdeck-toggle=""
               aria-expanded={!isCollapsed}
               aria-label={isCollapsed ? `Show subdecks of ${label}` : `Hide subdecks of ${label}`}
             >
