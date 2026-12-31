@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import type { CardType } from "@/lib/db/types";
+import { loadSqlJs } from "./sqlJs";
 import { saveMediaBlob } from "@/lib/db/database";
 import { hasClozeSyntax } from "@/lib/srs/cloze";
 
@@ -116,11 +117,7 @@ export async function parseApkgFile(file: File | ArrayBuffer): Promise<ApkgParse
     }
   }
 
-  // Initialize sql.js using locally served WASM in /public
-  const initSqlJs = (await import("sql.js")).default;
-  const SQL = await initSqlJs({
-    locateFile: (filename: string) => `/${filename}`,
-  });
+  const SQL = await loadSqlJs();
 
   const dbBytes = await dbEntry.async("uint8array");
   const sqliteDb = new SQL.Database(dbBytes);

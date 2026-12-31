@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import type { Card, Deck } from "@/lib/db/types";
+import { loadSqlJs } from "./sqlJs";
 import { getMediaBlob } from "@/lib/db/database";
 import { collectReferencedMediaIds } from "@/lib/db/mediaGc";
 
@@ -161,13 +162,9 @@ function buildAnkiModels(nowSec: number) {
  */
 export async function exportDeckToApkg(
   decks: Deck[],
-  cards: Card[],
-  wasmLocateFile?: (filename: string) => string
+  cards: Card[]
 ): Promise<Blob> {
-  const initSqlJs = (await import("sql.js")).default;
-  const SQL = await initSqlJs({
-    locateFile: wasmLocateFile ?? ((filename: string) => `/${filename}`),
-  });
+  const SQL = await loadSqlJs();
 
   const sqliteDb = new SQL.Database();
   const zip = new JSZip();
