@@ -14,11 +14,14 @@ import CommandPalette from "@/components/CommandPalette";
 import ImageOcclusionDialog from "@/components/ImageOcclusionDialog";
 import ImportExportDialog from "@/components/ImportExportDialog";
 import PreferencesDialog from "@/components/PreferencesDialog";
+import AddDirectoryDialog from "@/components/AddDirectoryDialog";
+import DirectorySync from "@/components/DirectorySync";
+import DirectoryOptionsDialog from "@/components/DirectoryOptionsDialog";
 import AboutDialog from "@/components/AboutDialog";
 import Toaster from "@/components/Toaster";
 import "@fontsource-variable/inter";
-import "@fontsource-variable/newsreader";
 import "@fontsource-variable/roboto-mono";
+import "@fontsource-variable/newsreader";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -37,8 +40,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FAF8F2" },
-    { media: "(prefers-color-scheme: dark)", color: "#181818" },
+    { media: "(prefers-color-scheme: light)", color: "#FAF9F6" },
+    { media: "(prefers-color-scheme: dark)", color: "#111113" },
   ],
 };
 
@@ -58,6 +61,9 @@ export default function RootLayout({
             <CardEditorDialog />
             <CreateDeckDialog />
             <DeckSettingsDialog />
+            <AddDirectoryDialog />
+            <DirectoryOptionsDialog />
+            <DirectorySync />
             <ShareDeckDialog />
             <CramDialog />
             <CommandPalette />

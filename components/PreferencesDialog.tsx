@@ -158,11 +158,6 @@ export default function PreferencesDialog() {
       open={isOpen}
       onClose={() => setOpen(false)}
       title="Preferences"
-      description={
-        <>
-          Study rules apply to profile <strong>{profile?.name ?? "Default"}</strong>.
-        </>
-      }
       fullScreenOnMobile
       onSubmit={handleSave}
       actions={
@@ -251,7 +246,6 @@ export default function PreferencesDialog() {
             value={scheduler}
             onChange={setScheduler}
             options={SCHEDULER_OPTIONS}
-            helperText="FSRS adapts to stability and difficulty"
           />
           {scheduler === "fsrs" && (
             <TextField
@@ -310,11 +304,11 @@ export default function PreferencesDialog() {
                 Media storage: {mediaReport.totalAssets} file
                 {mediaReport.totalAssets === 1 ? "" : "s"} ({formatBytes(mediaReport.totalBytes)})
               </div>
-              <div className="text-xs text-muted-foreground">
-                {mediaReport.orphanAssets > 0
-                  ? `${mediaReport.orphanAssets} orphaned (${formatBytes(mediaReport.orphanBytes)}) ready to clean`
-                  : "All stored images and audio are in use."}
-              </div>
+              {mediaReport.orphanAssets > 0 && (
+                <div className="text-xs text-muted-foreground">
+                  {mediaReport.orphanAssets} unused ({formatBytes(mediaReport.orphanBytes)})
+                </div>
+              )}
             </div>
             <Button
               variant="tonal"

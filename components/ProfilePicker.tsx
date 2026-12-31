@@ -116,7 +116,6 @@ export default function ProfilePicker() {
       open={isOpen}
       onClose={closeDialog}
       title="Profiles"
-      description="Each profile keeps its own decks, cards, limits and review history."
       maxWidth="xs"
       actions={
         <>

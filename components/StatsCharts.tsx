@@ -30,11 +30,12 @@ export const CHART_COLORS = {
   good: "var(--color-good)",
   goodLight: "color-mix(in srgb, var(--color-good) 50%, var(--color-card))",
   easy: "var(--color-easy)",
-  primary: "var(--color-primary)",
+  main: "var(--color-chart)",
+  neutral: "var(--color-chart-neutral)",
   none: "var(--color-outline)",
 };
 
-const MARGIN = { top: 12, right: 4, bottom: 36, left: 36 };
+const MARGIN = { top: 12, right: 4, bottom: 36, left: 44 };
 
 export function ChartCard({
   title,
@@ -48,7 +49,7 @@ export function ChartCard({
   children: ReactNode;
 }) {
   return (
-    <Paper variant="outlined" component="section" className="flex min-w-0 flex-col gap-3 p-5">
+    <Paper variant="outlined" component="section" className="flex min-w-0 flex-col gap-4 p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <Typography variant="h3" component="h2">
@@ -167,7 +168,6 @@ export function TimeBarChart({
   buckets,
   color,
   totalLabel,
-  note,
 }: {
   title: string;
   /** What is counted, for example "Minutes" */
@@ -175,14 +175,9 @@ export function TimeBarChart({
   buckets: Array<{ dayStart: number; value: number }>;
   color: string;
   totalLabel: string;
-  note?: string;
 }) {
   return (
-    <ChartCard
-      title={title}
-      subtitle={`${unit} ${describeBucketSpan(buckets)}${note ? `, ${note}` : ""}`}
-      aside={totalLabel}
-    >
+    <ChartCard title={title} subtitle={`${unit} ${describeBucketSpan(buckets)}`} aside={totalLabel}>
       <Bars
         label={title}
         xKey="date"
@@ -205,12 +200,12 @@ export function ReviewHistoryChart({ buckets }: { buckets: StackedHistoryBucket[
   const total = buckets.reduce((sum, b) => sum + b.total, 0);
   return (
     <ChartCard
-      title="Review history"
+      title="Reviews by card state"
       subtitle={`Reviews ${describeBucketSpan(buckets)}`}
       aside={`Total: ${total.toLocaleString()}`}
     >
       <Bars
-        label="Review history by card state"
+        label="Reviews by card state"
         stacked
         xKey="date"
         data={buckets.map((b) => ({ ...b, date: formatBucketDate(b.dayStart, buckets) }))}
@@ -226,18 +221,16 @@ export function ReviewHistoryChart({ buckets }: { buckets: StackedHistoryBucket[
 
 export function HistogramChart({
   title,
-  subtitle,
   buckets,
   color,
 }: {
   title: string;
-  subtitle: string;
   buckets: HistogramBucket[];
   color: string;
 }) {
   const total = buckets.reduce((sum, b) => sum + b.count, 0);
   return (
-    <ChartCard title={title} subtitle={subtitle} aside={`${total.toLocaleString()} cards`}>
+    <ChartCard title={title} aside={`${total.toLocaleString()} cards`}>
       <Bars
         label={title}
         xKey="range"
@@ -257,7 +250,7 @@ function passRateColor(rate: number | null): string {
 
 export function HourlyChart({ buckets }: { buckets: HourlyBucket[] }) {
   return (
-    <ChartCard title="Hourly breakdown" subtitle="Reviews by hour, colored by how many you passed">
+    <ChartCard title="Hourly breakdown">
       <Bars
         label="Reviews by hour of day"
         xKey="hour"
@@ -277,7 +270,7 @@ export function HourlyChart({ buckets }: { buckets: HourlyBucket[] }) {
       />
       <Legend
         items={[
-          { label: "85% or more", color: CHART_COLORS.good },
+          { label: "Passed 85% or more", color: CHART_COLORS.good },
           { label: "70–84%", color: CHART_COLORS.hard },
           { label: "Below 70%", color: CHART_COLORS.again },
         ]}
@@ -286,37 +279,49 @@ export function HourlyChart({ buckets }: { buckets: HourlyBucket[] }) {
   );
 }
 
-export function ActivityHeatmap({ buckets }: { buckets: DayBucket[] }) {
+export function ActivityHeatmap({
+  buckets,
+  reviewedToday,
+}: {
+  buckets: DayBucket[];
+  reviewedToday: number;
+}) {
   const { weeks, countOn, activeDays, summary } = buildHeatmapWeeks(buckets);
   return (
-    <ChartCard title="Study activity" subtitle={`${activeDays} active days in the last 16 weeks`}>
+    <ChartCard
+      title="Study consistency"
+      subtitle={`${activeDays} active ${activeDays === 1 ? "day" : "days"} in the last year`}
+      aside={`${reviewedToday} today`}
+    >
       <HeatmapInteractionProvider>
         <HeatmapInteractionBoundary>
-          <div className="overflow-x-auto">
-            <HeatmapChart
-              data={weeks satisfies HeatmapColumn[]}
-              binSize={18}
-              gap={4}
-              margin={{ top: 24, right: 0, bottom: 0, left: 36 }}
-              animationDuration={600}
-              accessibility={{
-                label: "Study activity",
-                summary,
-                // The table holds the color levels, not the number of reviews
-                valueLabel: "Activity level from 0 to 4",
-              }}
-            >
-              <HeatmapCells cornerRadius={4} />
-              <HeatmapXAxis />
-              <HeatmapYAxis />
-              <HeatmapTooltip
-                formatLabel={(_level, date) => {
-                  const count = countOn(date);
-                  if (count === undefined) return "Not in this period";
-                  return `${count.toLocaleString()} ${count === 1 ? "review" : "reviews"}`;
+          {/* Reversed, so scrolling starts at the newest weeks on the right */}
+          <div className="flex flex-row-reverse overflow-x-auto">
+            <div className="min-w-3xl flex-1">
+              <HeatmapChart
+                data={weeks satisfies HeatmapColumn[]}
+                gap={3}
+                margin={{ top: 24, right: 16, bottom: 0, left: 36 }}
+                animationDuration={600}
+                accessibility={{
+                  label: "Study consistency",
+                  summary,
+                  // The table holds the color levels, not the number of reviews
+                  valueLabel: "Activity level from 0 to 4",
                 }}
-              />
-            </HeatmapChart>
+              >
+                <HeatmapCells cornerRadius={3} />
+                <HeatmapXAxis />
+                <HeatmapYAxis />
+                <HeatmapTooltip
+                  formatLabel={(_level, date) => {
+                    const count = countOn(date);
+                    if (count === undefined) return "Not in this period";
+                    return `${count.toLocaleString()} ${count === 1 ? "review" : "reviews"}`;
+                  }}
+                />
+              </HeatmapChart>
+            </div>
           </div>
           <HeatmapLegend />
         </HeatmapInteractionBoundary>

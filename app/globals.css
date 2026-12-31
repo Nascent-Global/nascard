@@ -5,10 +5,10 @@
  * reads src-tauri/target as well, which takes many gigabytes of memory.
  */
 @import "tailwindcss" source(none);
+@import "katex/dist/katex.min.css";
 @source "../app";
 @source "../components";
 @source "../lib";
-@import "katex/dist/katex.min.css";
 
 /* Follow the app theme (class set by MUI), not the system preference */
 @custom-variant dark (&:is(.dark *));
@@ -20,6 +20,8 @@
 @theme inline {
   --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
   --font-mono: "Roboto Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Only for the heading of the session complete screen */
+  --font-editorial: "Newsreader Variable", Newsreader, Georgia, serif;
 
   --color-background: var(--mui-palette-background-default);
   --color-foreground: var(--mui-palette-text-primary);
@@ -27,10 +29,11 @@
   --color-card: var(--mui-palette-background-paper);
   --color-muted: var(--mui-palette-surface-container);
   --color-accent: var(--mui-palette-surface-containerHigh);
+  --color-selected: var(--mui-palette-surface-selected);
   --color-border: var(--mui-palette-divider);
   --color-outline: var(--mui-palette-surface-outline);
 
-  /* Text, icons and lines; yellow only in dark mode */
+  /* Text, icons, lines and focus rings */
   --color-primary: var(--mui-palette-primary-main);
   /* Yellow fills, always with on-brand content */
   --color-brand: var(--mui-palette-brand-main);
@@ -41,6 +44,10 @@
   --color-hard: var(--mui-palette-warning-main);
   --color-good: var(--mui-palette-success-main);
   --color-easy: var(--mui-palette-info-main);
+
+  /* Charts: one gold, one gray. States keep the rating colors */
+  --color-chart: var(--mui-palette-chart-main);
+  --color-chart-neutral: var(--mui-palette-chart-neutral);
 
   /* Classes used by the copied Bklit charts in components/charts */
   --color-ring: var(--mui-palette-primary-main);
@@ -64,29 +71,17 @@
   --chart-crosshair: var(--mui-palette-surface-outline);
   --chart-indicator-color: var(--mui-palette-text-primary);
   --chart-indicator-secondary-color: var(--mui-palette-divider);
-  --chart-line-primary: var(--mui-palette-primary-main);
+  --chart-line-primary: var(--mui-palette-chart-main);
   --chart-line-secondary: var(--mui-palette-info-main);
   --chart-tooltip-background: var(--mui-palette-background-paper);
   --chart-tooltip-foreground: var(--mui-palette-text-primary);
   --chart-tooltip-muted: var(--mui-palette-text-secondary);
 
   --chart-scale-01: var(--mui-palette-surface-containerHigh);
-  --chart-scale-02: color-mix(
-    in srgb,
-    var(--mui-palette-success-main) 30%,
-    var(--mui-palette-background-paper)
-  );
-  --chart-scale-03: color-mix(
-    in srgb,
-    var(--mui-palette-success-main) 55%,
-    var(--mui-palette-background-paper)
-  );
-  --chart-scale-04: color-mix(
-    in srgb,
-    var(--mui-palette-success-main) 78%,
-    var(--mui-palette-background-paper)
-  );
-  --chart-scale-05: var(--mui-palette-success-main);
+  --chart-scale-02: var(--mui-palette-chart-heat1);
+  --chart-scale-03: var(--mui-palette-chart-heat2);
+  --chart-scale-04: var(--mui-palette-chart-heat3);
+  --chart-scale-05: var(--mui-palette-chart-heat4);
 }
 
 @layer base {
@@ -196,8 +191,8 @@
 }
 
 .markdown-body pre {
-  background: #25231f;
-  color: #faf8f2;
+  background: #18181b;
+  color: #f4f4f5;
   border-radius: 0.5rem;
   padding: 0.85rem 1rem;
   overflow-x: auto;
@@ -282,4 +277,15 @@
 .hljs-attribute,
 .hljs-name {
   color: #7ee787;
+}
+
+/* The session complete screen has its own paper tones. Dark mode keeps the app theme. */
+:root:not(.dark) .session-complete {
+  --mui-palette-background-default: #f7f6f0;
+  --mui-palette-background-paper: #fffdf8;
+  --mui-palette-brand-main: #ffd51c;
+  --mui-palette-brand-contrastText: #24231c;
+  --mui-palette-text-primary: #24231c;
+  --mui-palette-text-secondary: #6f6c61;
+  --mui-palette-divider: #e1ded3;
 }

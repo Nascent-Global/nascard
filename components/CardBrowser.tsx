@@ -1,65 +1,49 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
+import Chip from "@mui/material/Chip";
+import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import InputAdornment from "@mui/material/InputAdornment";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
-import Paper from "@mui/material/Paper";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import CloseIcon from "@mui/icons-material/Close";
+import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import SearchIcon from "@mui/icons-material/Search";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
 import StarIcon from "@mui/icons-material/Star";
 import TuneIcon from "@mui/icons-material/Tune";
-import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
-import Disclosure from "./Disclosure";
+import BrowseFilters, {
+  matchesState,
+  stateFilterLabel,
+  type StateFilter,
+} from "./BrowseFilters";
+import CardDetails from "./CardDetails";
 import SelectField from "./SelectField";
 import { CardsSkeleton } from "./skeletons";
-import { CardStateTag, Tag } from "./common";
-import MarkdownContent from "./MarkdownContent";
-import OcclusionCardView from "./OcclusionCardView";
-import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
 import {
-  db,
   deleteCards,
   moveCards,
   resetCardsProgress,
   setCardsSuspended,
   updateCard,
 } from "@/lib/db/database";
-import { formatDueRelative, formatIntervalDays } from "@/lib/srs/sm2";
-import { renderClozeText, stripClozeSyntax } from "@/lib/srs/cloze";
-import { isTtsSupported, speakText } from "@/lib/media/tts";
+import { formatDueRelative, getStudyDayStart, DAY_MS } from "@/lib/srs/sm2";
+import { getDeckAndDescendantIds, getDeckLeafName, isDeckOrDescendantTitle } from "@/lib/srs/deckTree";
+import { stripClozeSyntax } from "@/lib/srs/cloze";
 import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
 import { useAppStore } from "@/store/appStore";
 import { confirmAction } from "@/store/confirmStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
+import { useProfileRows } from "./logic/useProfileRows";
 import { cn } from "@/lib/utils";
 
-type StateFilter = "all" | "new" | "learning" | "review" | "relearning" | "suspended" | "starred";
 type SortField = "createdAt" | "due" | "interval" | "lapses";
-
-const STATE_OPTIONS: Array<{ value: StateFilter; label: string }> = [
-  { value: "all", label: "All states" },
-  { value: "new", label: "New" },
-  { value: "learning", label: "Learning" },
-  { value: "review", label: "Review" },
-  { value: "relearning", label: "Relearning" },
-  { value: "starred", label: "Starred" },
-  { value: "suspended", label: "Suspended" },
-];
 
 const SORT_OPTIONS = [
   { value: "createdAt-desc", label: "Newest first" },
@@ -72,6 +56,9 @@ const SORT_OPTIONS = [
   { value: "lapses-asc", label: "Fewest lapses" },
 ];
 
+/** In px at normal zoom */
+const ROW_HEIGHT = 56;
+
 function stripMarkdownPreview(text: string): string {
   return stripClozeSyntax(text)
     .replace(/```[\s\S]*?```/g, "[code]")
@@ -81,39 +68,55 @@ function stripMarkdownPreview(text: string): string {
     .trim();
 }
 
-export default function CardBrowser() {
+/** With `rootDeckId` it only shows that deck and its subdecks, as a section of another page. */
+export default function CardBrowser({ rootDeckId }: { rootDeckId?: string }) {
   const searchParams = useSearchParams();
-  const initialDeckId = searchParams.get("deckId") ?? "all";
+  const linkedDeckId = searchParams.get("deckId");
 
   const profile = useActiveProfile();
-  const decks = useProfileDecks(profile?.id);
+  const allDecks = useProfileDecks(profile?.id);
+  const decks = useMemo(() => {
+    if (!rootDeckId) return allDecks;
+    const ids = new Set(getDeckAndDescendantIds(allDecks, rootDeckId));
+    return allDecks.filter((d) => ids.has(d.id));
+  }, [allDecks, rootDeckId]);
   const openEditCard = useAppStore((s) => s.openEditCard);
   const isCardDialogOpen = useAppStore((s) => s.isCardDialogOpen);
   const isCommandPaletteOpen = useAppStore((s) => s.isCommandPaletteOpen);
   const toast = useAppStore((s) => s.toast);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const filtersButtonRef = useRef<HTMLButtonElement>(null);
 
   const [query, setQuery] = useState("");
-  const [deckFilter, setDeckFilter] = useState(initialDeckId);
+  /** Undefined follows the link that opened the page; null is every deck */
+  const [pickedDeckPath, setPickedDeckPath] = useState<string | null | undefined>(undefined);
   const [stateFilter, setStateFilter] = useState<StateFilter>("all");
-  const [tagFilter, setTagFilter] = useState("all");
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
   const [moveAnchor, setMoveAnchor] = useState<HTMLElement | null>(null);
   const [bulkAnchor, setBulkAnchor] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    setDeckFilter(initialDeckId);
-  }, [initialDeckId]);
+    setPickedDeckPath(undefined);
+  }, [linkedDeckId]);
 
-  const cards = useLiveQuery(async () => {
-    if (!profile) return undefined;
-    return db.cards.where("profileId").equals(profile.id).toArray();
-  }, [profile]);
+  const deckPath =
+    pickedDeckPath === undefined
+      ? (decks.find((d) => d.id === linkedDeckId)?.title ?? null)
+      : pickedDeckPath;
+
+  const rows = useProfileRows(profile?.id);
+  const cards = useMemo(() => {
+    if (!rows || !rootDeckId) return rows?.cards;
+    const ids = new Set(getDeckAndDescendantIds(rows.decks, rootDeckId));
+    return rows.cards.filter((c) => ids.has(c.deckId));
+  }, [rows, rootDeckId]);
 
   const deckNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -121,29 +124,18 @@ export default function CardBrowser() {
     return map;
   }, [decks]);
 
-  const allTags = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of cards ?? []) {
-      for (const t of c.tags) set.add(t);
-    }
-    return Array.from(set).sort();
-  }, [cards]);
+  const dayEnd = getStudyDayStart(Date.now(), profile?.dayRolloverHour) + DAY_MS;
 
   const filteredCards = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const deckIds =
+      deckPath === null
+        ? null
+        : new Set(decks.filter((d) => isDeckOrDescendantTitle(d.title, deckPath)).map((d) => d.id));
     const list = (cards ?? []).filter((c) => {
-      if (deckFilter !== "all" && c.deckId !== deckFilter) return false;
-      if (stateFilter === "suspended" && !c.suspended) return false;
-      if (stateFilter === "starred" && !c.isStarred) return false;
-      if (
-        stateFilter !== "all" &&
-        stateFilter !== "suspended" &&
-        stateFilter !== "starred" &&
-        c.state !== stateFilter
-      ) {
-        return false;
-      }
-      if (tagFilter !== "all" && !c.tags.includes(tagFilter)) return false;
+      if (deckIds && !deckIds.has(c.deckId)) return false;
+      if (!matchesState(c, stateFilter, dayEnd)) return false;
+      if (tagFilter !== null && !c.tags.includes(tagFilter)) return false;
       if (q) {
         const hay = `${c.question} ${c.answer} ${c.tags.join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -157,7 +149,7 @@ export default function CardBrowser() {
       return sortAsc ? av - bv : bv - av;
     });
     return list;
-  }, [cards, deckFilter, stateFilter, tagFilter, query, sortField, sortAsc]);
+  }, [cards, decks, deckPath, stateFilter, tagFilter, dayEnd, query, sortField, sortAsc]);
 
   // Keep focused card pointing to a visible row
   useEffect(() => {
@@ -172,15 +164,52 @@ export default function CardBrowser() {
 
   const focusedCard = useMemo(
     () => filteredCards.find((c) => c.id === focusedId) ?? null,
-    [filteredCards, focusedId]
+    [filteredCards, focusedId],
   );
 
-  /** Moves the real focus along, so the row scrolls into view and screen readers read it */
+  const listRef = useRef<HTMLDivElement>(null);
+  const pendingFocusRef = useRef(false);
+  const focusedIndex = filteredCards.findIndex((c) => c.id === focusedId);
+  const zoomLevel = useAppStore((s) => s.zoomLevel);
+
+  const virtualizer = useVirtualizer({
+    count: filteredCards.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => ROW_HEIGHT * zoomLevel,
+    getItemKey: (index) => filteredCards[index].id,
+    overscan: 8,
+    // The current row is always in the page, because it is the only tab stop of the list
+    rangeExtractor: useCallback(
+      (range: Range) => {
+        const rows = defaultRangeExtractor(range);
+        if (focusedIndex === -1 || rows.includes(focusedIndex)) return rows;
+        return [...rows, focusedIndex].sort((a, b) => a - b);
+      },
+      [focusedIndex],
+    ),
+  });
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [virtualizer, zoomLevel]);
+
+  /** Moves the real focus along, so screen readers read the row */
   const focusRow = useCallback((id: string | undefined) => {
     if (!id) return;
+    pendingFocusRef.current = true;
     setFocusedId(id);
-    document.getElementById(`card-row-${id}`)?.focus();
+    setFocusRequest((n) => n + 1);
   }, []);
+
+  // Runs once the row is in the page
+  useLayoutEffect(() => {
+    if (!pendingFocusRef.current || focusedIndex === -1) return;
+    pendingFocusRef.current = false;
+    virtualizer.scrollToIndex(focusedIndex);
+    document
+      .getElementById(`card-row-${filteredCards[focusedIndex].id}`)
+      ?.focus({ preventScroll: true });
+  }, [focusRequest, focusedIndex, filteredCards, virtualizer]);
 
   const toggleRow = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -206,7 +235,7 @@ export default function CardBrowser() {
       toast(`Deleted ${count}`, "info");
       setSelectedIds(new Set());
     },
-    [toast]
+    [toast],
   );
 
   // Page shortcuts. The full list is in AboutDialog.
@@ -225,7 +254,7 @@ export default function CardBrowser() {
 
       const idx = Math.max(
         0,
-        filteredCards.findIndex((c) => c.id === focusedId)
+        filteredCards.findIndex((c) => c.id === focusedId),
       );
 
       if (e.key === "j" || e.key === "ArrowDown") {
@@ -276,7 +305,30 @@ export default function CardBrowser() {
     selectedIds,
   ]);
 
-  const activeFilterCount = (stateFilter !== "all" ? 1 : 0) + (tagFilter !== "all" ? 1 : 0);
+  const activeFilters: Array<{ key: string; label: string; clear: () => void }> = [];
+  if (stateFilter !== "all") {
+    activeFilters.push({
+      key: "state",
+      label: stateFilterLabel(stateFilter),
+      clear: () => setStateFilter("all"),
+    });
+  }
+  if (deckPath !== null) {
+    activeFilters.push({
+      key: "deck",
+      label: getDeckLeafName(deckPath),
+      clear: () => setPickedDeckPath(null),
+    });
+  }
+  if (tagFilter !== null) {
+    activeFilters.push({ key: "tag", label: `#${tagFilter}`, clear: () => setTagFilter(null) });
+  }
+
+  /** The chip that was used disappears, so the focus moves to the Filters button */
+  const clearFilters = (filters: typeof activeFilters) => {
+    for (const filter of filters) filter.clear();
+    filtersButtonRef.current?.focus();
+  };
 
   const handleRowClick = (id: string) => {
     setFocusedId(id);
@@ -308,10 +360,7 @@ export default function CardBrowser() {
   const handleBulkSuspend = async (suspended: boolean) => {
     if (selectedArray.length === 0) return;
     await setCardsSuspended(selectedArray, suspended);
-    toast(
-      `${suspended ? "Suspended" : "Unsuspended"} ${selectedArray.length} card(s)`,
-      "info"
-    );
+    toast(`${suspended ? "Suspended" : "Unsuspended"} ${selectedArray.length} card(s)`, "info");
     setSelectedIds(new Set());
   };
 
@@ -331,75 +380,71 @@ export default function CardBrowser() {
 
   if (!cards) return <CardsSkeleton />;
 
-  const deckOptions = decks.map((d) => ({ value: d.id, label: d.title }));
-
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <div>
-        <Typography variant="h1">Cards</Typography>
-        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
-          {filteredCards.length === cards.length
-            ? `${filteredCards.length} cards`
-            : `${filteredCards.length} of ${cards.length} cards`}
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <TextField
-          inputRef={searchInputRef}
-          label="Search cards"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" && focusedId) {
-              e.preventDefault();
-              focusRow(focusedId);
-            }
-          }}
-          className="min-w-56 flex-1"
-          slotProps={{
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            },
-          }}
+    <div className="flex min-h-0 flex-1">
+      <Drawer
+        anchor="right"
+        open={showFilters}
+        onClose={() => setShowFilters(false)}
+        slotProps={{ paper: { className: "w-72 rounded-none p-3" } }}
+      >
+        <div className="mb-3 flex items-center justify-between pl-2.5">
+          <Typography variant="h2">Filters</Typography>
+          <IconButton aria-label="Close filters" onClick={() => setShowFilters(false)}>
+            <CloseIcon />
+          </IconButton>
+        </div>
+        <BrowseFilters
+          cards={cards}
+          decks={decks}
+          dayEnd={dayEnd}
+          state={stateFilter}
+          onStateChange={setStateFilter}
+          deckPath={deckPath}
+          onDeckChange={setPickedDeckPath}
+          tag={tagFilter}
+          onTagChange={setTagFilter}
         />
-        <SelectField
-          label="Deck"
-          value={deckFilter}
-          onChange={setDeckFilter}
-          options={[{ value: "all", label: "All decks" }, ...deckOptions]}
-          className="w-48"
-        />
-        <Button
-          startIcon={<TuneIcon />}
-          aria-expanded={showFilters}
-          onClick={() => setShowFilters((f) => !f)}
-        >
-          {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
-        </Button>
-      </div>
+      </Drawer>
 
-      {showFilters && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <SelectField
-            label="State"
-            value={stateFilter}
-            onChange={setStateFilter}
-            options={STATE_OPTIONS}
-          />
-          <SelectField
-            label="Tag"
-            value={tagFilter}
-            onChange={setTagFilter}
-            options={[
-              { value: "all", label: "All tags" },
-              ...allTags.map((t) => ({ value: t, label: `#${t}` })),
-            ]}
+      <section aria-label="Cards" className="flex min-w-0 flex-1 flex-col gap-3 pt-5">
+        <div className="flex shrink-0 items-baseline justify-between gap-3 px-4 sm:px-5">
+          {!rootDeckId && (
+            <Typography variant="h1" noWrap>
+              {deckPath === null ? "All cards" : getDeckLeafName(deckPath)}
+            </Typography>
+          )}
+          <p className="shrink-0 text-sm text-muted-foreground tabular-nums">
+            {filteredCards.length === cards.length
+              ? `${cards.length} cards`
+              : `${filteredCards.length} of ${cards.length} cards`}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 sm:px-5">
+          <TextField
+            inputRef={searchInputRef}
+            placeholder="Search cards"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && focusedId) {
+                e.preventDefault();
+                focusRow(focusedId);
+              }
+            }}
+            className="min-w-40 basis-full sm:flex-1 sm:basis-0"
+            slotProps={{
+              htmlInput: { "aria-label": "Search cards" },
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+              },
+            }}
           />
           <SelectField
             label="Sort by"
@@ -410,277 +455,227 @@ export default function CardBrowser() {
               setSortAsc(direction === "asc");
             }}
             options={SORT_OPTIONS}
+            className="w-40 flex-1 sm:flex-none"
           />
+          <Button
+            ref={filtersButtonRef}
+            variant="outlined"
+            startIcon={<TuneIcon />}
+            aria-haspopup="dialog"
+            onClick={() => setShowFilters(true)}
+            className="h-10"
+          >
+            Filters
+          </Button>
         </div>
-      )}
 
-      {selectedArray.length > 0 && (
-        <div
-          role="toolbar"
-          aria-label="Actions for selected cards"
-          className="flex flex-wrap items-center gap-1 rounded-xl bg-accent px-4 py-2"
-        >
-          <span className="mr-auto text-sm font-medium tabular-nums">
-            {selectedArray.length} selected
-          </span>
-          <Button aria-haspopup="menu" onClick={(e) => setMoveAnchor(e.currentTarget)}>
-            Move
-          </Button>
-          <Menu
-            anchorEl={moveAnchor}
-            open={moveAnchor !== null}
-            onClose={() => setMoveAnchor(null)}
+        {activeFilters.length > 0 && (
+          <div
+            role="group"
+            aria-label="Active filters"
+            className="flex shrink-0 flex-wrap items-center gap-2 px-4 sm:px-5"
+            onKeyDown={(e) => {
+              // On a chip these remove the filter; the page would delete the current card
+              if (e.key === "Delete" || e.key === "Backspace") e.stopPropagation();
+            }}
           >
-            {decks.map((d) => (
-              <MenuItem key={d.id} onClick={() => void handleBulkMove(d.id)}>
-                {d.title}
-              </MenuItem>
+            {activeFilters.map((filter) => (
+              <Chip
+                key={filter.key}
+                label={filter.label}
+                aria-label={`Remove filter ${filter.label}`}
+                onClick={() => clearFilters([filter])}
+                onDelete={() => clearFilters([filter])}
+                className="max-w-60"
+              />
             ))}
-          </Menu>
-          <Button color="error" onClick={() => void deleteWithConfirm(selectedArray)}>
-            Delete
-          </Button>
-          <IconButton
-            aria-label="More actions for selected cards"
-            aria-haspopup="menu"
-            onClick={(e) => setBulkAnchor(e.currentTarget)}
-          >
-            <MoreVertIcon />
-          </IconButton>
-          <Menu
-            anchorEl={bulkAnchor}
-            open={bulkAnchor !== null}
-            onClose={() => setBulkAnchor(null)}
-          >
-            {(
-              [
-                ["Suspend", () => handleBulkSuspend(true)],
-                ["Unsuspend", () => handleBulkSuspend(false)],
-                ["Reset progress", handleBulkReset],
-              ] as const
-            ).map(([label, action]) => (
-              <MenuItem
-                key={label}
-                onClick={() => {
-                  setBulkAnchor(null);
-                  setTimeout(() => void action(), 0);
-                }}
+            {activeFilters.length > 1 && (
+              <Button size="small" onClick={() => clearFilters(activeFilters)}>
+                Clear all
+              </Button>
+            )}
+          </div>
+        )}
+
+        {selectedArray.length > 0 && (
+          <div className="px-4 sm:px-5">
+            <div
+              role="toolbar"
+              aria-label="Actions for selected cards"
+              className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg bg-accent py-1 pr-1 pl-4"
+            >
+              <span className="mr-auto text-sm font-medium tabular-nums">
+                {selectedArray.length} selected
+              </span>
+              <Button
+                size="small"
+                aria-haspopup="menu"
+                onClick={(e) => setMoveAnchor(e.currentTarget)}
               >
-                {label}
-              </MenuItem>
-            ))}
-          </Menu>
-        </div>
-      )}
+                Move
+              </Button>
+              <Menu
+                anchorEl={moveAnchor}
+                open={moveAnchor !== null}
+                onClose={() => setMoveAnchor(null)}
+              >
+                {allDecks.map((d) => (
+                  <MenuItem key={d.id} onClick={() => void handleBulkMove(d.id)}>
+                    {d.title}
+                  </MenuItem>
+                ))}
+              </Menu>
+              <Button
+                size="small"
+                color="error"
+                onClick={() => void deleteWithConfirm(selectedArray)}
+              >
+                Delete
+              </Button>
+              <IconButton
+                aria-label="More actions for selected cards"
+                aria-haspopup="menu"
+                onClick={(e) => setBulkAnchor(e.currentTarget)}
+              >
+                <MoreHorizIcon />
+              </IconButton>
+              <Menu
+                anchorEl={bulkAnchor}
+                open={bulkAnchor !== null}
+                onClose={() => setBulkAnchor(null)}
+              >
+                {(
+                  [
+                    ["Suspend", () => handleBulkSuspend(true)],
+                    ["Unsuspend", () => handleBulkSuspend(false)],
+                    ["Reset progress", handleBulkReset],
+                  ] as const
+                ).map(([label, action]) => (
+                  <MenuItem
+                    key={label}
+                    onClick={() => {
+                      setBulkAnchor(null);
+                      setTimeout(() => void action(), 0);
+                    }}
+                  >
+                    {label}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </div>
+          </div>
+        )}
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[3fr_2fr]">
-        <TableContainer component={Paper} variant="outlined">
-          <Table className="table-fixed">
-            <TableHead>
-              <TableRow>
-                <TableCell padding="checkbox" className="w-14">
-                  <Checkbox
-                    size="small"
-                    checked={allVisibleSelected}
-                    indeterminate={selectedArray.length > 0 && !allVisibleSelected}
-                    onChange={toggleSelectAll}
-                    slotProps={{ input: { "aria-label": "Select all cards" } }}
-                  />
-                </TableCell>
-                <TableCell>Card</TableCell>
-                <TableCell className="w-28" align="right">
-                  Due
-                </TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filteredCards.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={3} align="center" className="py-12 text-muted-foreground">
-                    {cards.length === 0 ? "No cards yet." : "No cards match your filters."}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredCards.map((card) => {
-                  const preview = stripMarkdownPreview(card.question);
-                  return (
-                    <TableRow
-                      key={card.id}
-                      id={`card-row-${card.id}`}
-                      data-card-row=""
-                      // One tab stop for the whole table; arrow keys move between rows
-                      tabIndex={focusedId === card.id ? 0 : -1}
-                      onFocus={() => setFocusedId(card.id)}
-                      onClick={() => handleRowClick(card.id)}
-                      onDoubleClick={() => openEditCard(card.id)}
-                      className={cn(
-                        "cursor-pointer transition-colors focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
-                        focusedId === card.id ? "lg:bg-accent" : "hover:bg-muted",
-                        card.suspended && "opacity-60"
-                      )}
-                    >
-                      <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          size="small"
-                          tabIndex={focusedId === card.id ? 0 : -1}
-                          checked={selectedIds.has(card.id)}
-                          onChange={() => toggleRow(card.id)}
-                          slotProps={{ input: { "aria-label": `Select card ${preview}` } }}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-medium">{preview}</span>
-                          {card.isStarred && (
-                            <StarIcon
-                              fontSize="small"
-                              className="shrink-0 text-hard"
-                              titleAccess="Starred"
-                            />
-                          )}
-                        </div>
-                        {deckFilter === "all" && (
-                          <div className="truncate text-xs text-muted-foreground">
-                            {deckNameMap.get(card.deckId) ?? "—"}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell align="right" className="text-muted-foreground tabular-nums">
-                        {card.suspended ? "Suspended" : formatDueRelative(card)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-
-        {/* Side-pane Live Preview */}
-        <Paper
-          component="aside"
-          variant="outlined"
-          aria-label="Card preview"
-          className="sticky top-4 hidden flex-col gap-5 p-5 lg:flex"
+        <div
+          role="grid"
+          aria-label="Cards"
+          aria-multiselectable="true"
+          aria-rowcount={filteredCards.length + 1}
+          className="flex min-h-0 flex-1 flex-col border-t border-border"
         >
-          {!focusedCard ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">
-              Select a card to preview it here.
-            </p>
-          ) : (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2 text-xs">
-                  <CardStateTag state={focusedCard.state} suspended={focusedCard.suspended} />
-                  <span className="truncate text-muted-foreground">
-                    {deckNameMap.get(focusedCard.deckId) ?? ""}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  {isTtsSupported() && (
-                    <IconButton
-                      size="small"
-                      onClick={() => speakText(focusedCard.question)}
-                      title="Read aloud"
-                      aria-label="Read aloud"
-                    >
-                      <VolumeUpIcon fontSize="small" />
-                    </IconButton>
-                  )}
-                  <IconButton
-                    size="small"
-                    onClick={() =>
-                      void updateCard(focusedCard.id, { isStarred: !focusedCard.isStarred })
-                    }
-                    title="Star card"
-                    aria-label="Star card"
-                    aria-pressed={focusedCard.isStarred}
-                  >
-                    {focusedCard.isStarred ? (
-                      <StarIcon fontSize="small" className="text-hard" />
-                    ) : (
-                      <StarBorderIcon fontSize="small" />
+          <div
+            role="row"
+            aria-rowindex={1}
+            className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-muted pr-5 pl-2 text-xs font-medium text-muted-foreground sm:pl-3"
+          >
+            <span role="columnheader">
+              <Checkbox
+                size="small"
+                checked={allVisibleSelected}
+                indeterminate={selectedArray.length > 0 && !allVisibleSelected}
+                onChange={toggleSelectAll}
+                slotProps={{ input: { "aria-label": "Select all cards" } }}
+              />
+            </span>
+            <span role="columnheader" className="flex-1">
+              Question
+            </span>
+            <span role="columnheader">Due</span>
+          </div>
+
+          <div
+            ref={listRef}
+            role="rowgroup"
+            className="min-h-0 flex-1 overflow-y-auto pb-24 sm:pb-0"
+          >
+            {filteredCards.length === 0 && (
+              <p className="px-4 py-16 text-center text-sm text-muted-foreground">
+                {cards.length === 0 ? "No cards yet" : "No cards match your filters"}
+              </p>
+            )}
+            <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+              {virtualizer.getVirtualItems().map((item) => {
+                const card = filteredCards[item.index];
+                const preview = stripMarkdownPreview(card.question);
+                const isCurrent = focusedId === card.id;
+                return (
+                  <div
+                    key={item.key}
+                    id={`card-row-${card.id}`}
+                    data-card-row=""
+                    role="row"
+                    aria-rowindex={item.index + 2}
+                    aria-selected={selectedIds.has(card.id)}
+                    // One tab stop for the whole list; arrow keys move between rows
+                    tabIndex={isCurrent ? 0 : -1}
+                    onFocus={() => setFocusedId(card.id)}
+                    onClick={() => handleRowClick(card.id)}
+                    onDoubleClick={() => openEditCard(card.id)}
+                    style={{ height: item.size, transform: `translateY(${item.start}px)` }}
+                    className={cn(
+                      "absolute inset-x-0 top-0 flex cursor-pointer items-center gap-2 border-b border-border pr-5 pl-2 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:pl-3",
+                      isCurrent ? "lg:bg-selected" : "hover:bg-muted",
                     )}
-                  </IconButton>
-                  <Button
-                    size="small"
-                    variant="tonal"
-                    onClick={() => openEditCard(focusedCard.id)}
                   >
-                    Edit
-                  </Button>
-                </div>
-              </div>
+                    <span role="gridcell" onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        size="small"
+                        tabIndex={isCurrent ? 0 : -1}
+                        checked={selectedIds.has(card.id)}
+                        onChange={() => toggleRow(card.id)}
+                        slotProps={{ input: { "aria-label": `Select card ${preview}` } }}
+                      />
+                    </span>
+                    <div role="gridcell" className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "truncate font-medium",
+                            card.suspended && "text-muted-foreground",
+                          )}
+                        >
+                          {preview}
+                        </span>
+                        {card.isStarred && (
+                          <StarIcon
+                            className="shrink-0 text-base text-hard"
+                            titleAccess="Starred"
+                          />
+                        )}
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        {deckNameMap.get(card.deckId) ?? "—"}
+                      </div>
+                    </div>
+                    <span
+                      role="gridcell"
+                      className="shrink-0 text-right text-xs text-muted-foreground tabular-nums"
+                    >
+                      {card.suspended ? "Suspended" : formatDueRelative(card)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
 
-              <div className="flex flex-col gap-3 text-sm">
-                <div>
-                  <div className="mb-1 text-xs font-medium text-muted-foreground">Front</div>
-                  <MarkdownContent
-                    content={
-                      focusedCard.cardType === "cloze"
-                        ? renderClozeText(focusedCard.question, focusedCard.clozeIndex ?? 1, "front")
-                        : focusedCard.question
-                    }
-                  />
-                </div>
-
-                {focusedCard.audioMediaId && (
-                  <AudioAttachmentPlayer mediaId={focusedCard.audioMediaId} />
-                )}
-
-                {focusedCard.cardType === "occlusion" && focusedCard.occlusion && (
-                  <OcclusionCardView occlusion={focusedCard.occlusion} revealed={true} />
-                )}
-
-                <div className="border-t border-border pt-3">
-                  <div className="mb-1 text-xs font-medium text-muted-foreground">Back</div>
-                  <MarkdownContent
-                    content={
-                      focusedCard.cardType === "cloze"
-                        ? renderClozeText(focusedCard.question, focusedCard.clozeIndex ?? 1, "back")
-                        : focusedCard.answer
-                    }
-                  />
-                </div>
-              </div>
-
-              {focusedCard.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {focusedCard.tags.map((t) => (
-                    <Tag key={t}>#{t}</Tag>
-                  ))}
-                </div>
-              )}
-
-              <Disclosure label="Scheduling details">
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-muted p-3 text-xs tabular-nums">
-                  {(
-                    [
-                      ["Due", formatDueRelative(focusedCard)],
-                      ["Interval", formatIntervalDays(focusedCard.interval)],
-                      ["Ease", `${Math.round(focusedCard.easeFactor * 100)}%`],
-                      ["Lapses", String(focusedCard.lapses)],
-                      ["Stability", focusedCard.stability !== undefined && `${focusedCard.stability}d`],
-                      [
-                        "Difficulty",
-                        focusedCard.difficulty !== undefined && `${focusedCard.difficulty}/10`,
-                      ],
-                    ] as const
-                  ).map(
-                    ([label, value]) =>
-                      value !== false && (
-                        <div key={label} className="flex justify-between gap-2">
-                          <dt className="text-muted-foreground">{label}</dt>
-                          <dd className="font-medium">{value}</dd>
-                        </div>
-                      )
-                  )}
-                </dl>
-              </Disclosure>
-            </>
-          )}
-        </Paper>
-      </div>
+      <CardDetails
+        card={focusedCard}
+        deckTitle={focusedCard ? (deckNameMap.get(focusedCard.deckId) ?? "") : ""}
+        onEdit={openEditCard}
+      />
     </div>
   );
 }

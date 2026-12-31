@@ -59,7 +59,7 @@ export default function AppDialog({
       fullScreen={fullScreenOnMobile && isMobile}
     >
       <div className="flex shrink-0 items-start justify-between gap-2 pt-5 pr-4 pb-2 pl-6">
-        <div className="min-w-0 flex-1">
+        <div className="mt-1.5 min-w-0 flex-1">
           <DialogTitle className="p-0">{title}</DialogTitle>
           {description && (
             <Typography variant="body2" color="textSecondary" className="mt-1">

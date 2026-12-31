@@ -61,11 +61,6 @@ export default function CreateDeckDialog() {
       open={isOpen}
       onClose={closeDialog}
       title="Create deck"
-      description={
-        <>
-          Add a new deck to profile <strong>{profile?.name ?? "Default"}</strong>.
-        </>
-      }
       onSubmit={handleSubmit}
       actions={
         <>

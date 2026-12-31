@@ -8,6 +8,19 @@ import { theme } from "@/lib/theme/theme";
 import { db, ensureDefaultProfile } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
 
+/**
+ * Asks the browser not to clear the user's cards when the device runs low on space.
+ * Some browsers show a prompt for this, so wait until there is something to protect.
+ */
+async function keepDataFromEviction() {
+  try {
+    if (!navigator.storage?.persist || (await navigator.storage.persisted())) return;
+    if ((await db.cards.count()) > 0) await navigator.storage.persist();
+  } catch {
+    // Not available here, for example in a private window
+  }
+}
+
 /** The app store owns the theme preference; this passes it on to MUI. */
 function ColorSchemeSync() {
   const preference = useAppStore((s) => s.theme);
@@ -53,6 +66,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
       } finally {
         if (!cancelled) setHydrated(true);
       }
+      void keepDataFromEviction();
     })();
     return () => {
       cancelled = true;

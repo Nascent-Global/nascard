@@ -34,21 +34,38 @@ function times(count: number, render: (index: number) => ReactNode) {
 export function DecksSkeleton() {
   return (
     <Loading className="gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <Skeleton variant="rounded" className="h-9 w-32" />
-        <Skeleton variant="rounded" className="h-10 w-32 rounded-full" />
-      </div>
-      <Paper variant="outlined" className="overflow-hidden rounded-2xl">
-        {times(4, (i) => (
+      <Skeleton variant="rounded" className="h-9 w-32" />
+      <Skeleton variant="rounded" className="h-40 rounded-xl" />
+      <Paper variant="outlined" className="overflow-hidden rounded-xl">
+        {times(5, (i) => (
           <div
             key={i}
-            className="flex min-h-20 items-center justify-between gap-4 border-b border-border px-5 last:border-b-0"
+            className="flex min-h-13 items-center justify-between gap-4 border-b border-border px-4 last:border-b-0"
           >
             <div className="flex-1">
               <Skeleton className="w-2/5 text-base" />
-              <Skeleton className="w-1/4 text-sm" />
             </div>
-            <Skeleton variant="rounded" className="h-9 w-20 rounded-full" />
+            <Skeleton variant="rounded" className="h-5 w-36" />
+          </div>
+        ))}
+      </Paper>
+    </Loading>
+  );
+}
+
+/** The list of directories, and the files in one */
+export function DirectorySkeleton() {
+  return (
+    <Loading className="max-w-5xl gap-6 px-4 py-6 sm:px-8 sm:py-8">
+      <Skeleton variant="rounded" className="h-9 w-48" />
+      <Paper variant="outlined" className="overflow-hidden rounded-xl">
+        {times(6, (i) => (
+          <div
+            key={i}
+            className="flex h-14 items-center gap-4 border-b border-border px-4 last:border-b-0"
+          >
+            <Skeleton variant="rounded" className="size-6" />
+            <Skeleton className="w-2/5 text-base" />
           </div>
         ))}
       </Paper>
@@ -58,36 +75,32 @@ export function DecksSkeleton() {
 
 export function CardsSkeleton() {
   return (
-    <Loading className="max-w-6xl gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <Skeleton variant="rounded" className="h-9 w-32" />
-      <div className="flex gap-3">
-        <Skeleton variant="rounded" className="h-10 flex-1" />
-        <Skeleton variant="rounded" className="hidden h-10 w-48 sm:block" />
-      </div>
-      <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
-        <Paper variant="outlined" className="overflow-hidden">
-          {times(7, (i) => (
-            <div
-              key={i}
-              className="flex h-16 items-center gap-6 border-b border-border px-4 last:border-b-0"
-            >
+    <Loading className="flex-row">
+      <div className="flex min-w-0 flex-1 flex-col pt-5">
+        <div className="flex flex-col gap-3 px-4 pb-3 sm:px-5">
+          <Skeleton variant="rounded" className="h-9 w-40" />
+          <Skeleton variant="rounded" className="h-10" />
+        </div>
+        <div className="border-t border-border">
+          {times(9, (i) => (
+            <div key={i} className="flex h-14 items-center gap-6 border-b border-border px-5">
               <div className="flex-1">
                 <Skeleton className="w-3/5 text-sm" />
                 <Skeleton className="w-1/4 text-xs" />
               </div>
-              <Skeleton className="w-14 text-sm" />
+              <Skeleton className="w-10 text-xs" />
             </div>
           ))}
-        </Paper>
-        <Skeleton variant="rounded" className="hidden h-80 rounded-xl lg:block" />
+        </div>
       </div>
+      <div className="hidden w-88 shrink-0 border-l border-border bg-card lg:block" />
     </Loading>
   );
 }
 
 export function StatsSkeleton() {
   return (
-    <Loading className="max-w-5xl gap-6 px-4 py-6 sm:px-6 sm:py-8">
+    <Loading className="max-w-6xl gap-4 px-4 py-6 sm:px-8 sm:py-8">
       <Skeleton variant="rounded" className="h-9 w-40" />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {times(4, (i) => (
@@ -106,13 +119,13 @@ export function StatsSkeleton() {
 /** Study, quiz and shared deck import: a title and one large surface */
 export function SessionSkeleton() {
   return (
-    <Loading className="max-w-3xl gap-4 px-4 py-3 sm:px-6 sm:py-5">
+    <Loading className="max-w-[53rem] gap-4 px-4 py-3 sm:px-6 sm:py-5">
       <div className="flex h-10 items-center justify-between">
         <Skeleton className="w-40 text-xl" />
         <Skeleton className="w-14 text-sm" />
       </div>
-      <Skeleton variant="rounded" className="min-h-64 flex-1 rounded-2xl" />
-      <Skeleton variant="rounded" className="h-14 rounded-2xl" />
+      <Skeleton variant="rounded" className="min-h-64 flex-1 rounded-xl" />
+      <Skeleton variant="rounded" className="h-14 rounded-xl" />
     </Loading>
   );
 }

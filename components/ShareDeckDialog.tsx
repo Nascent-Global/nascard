@@ -119,7 +119,7 @@ export default function ShareDeckDialog() {
       open={Boolean(deckId)}
       onClose={closeDialog}
       title={`Share ${deckTitle || "deck"}`}
-      description={loading ? undefined : `${cardCount} ${cardCount === 1 ? "card" : "cards"}, without your review history.`}
+      description={loading ? undefined : `${cardCount} ${cardCount === 1 ? "card" : "cards"}`}
     >
       {loading ? (
         <div role="status" className="loading-placeholder flex flex-col gap-4">

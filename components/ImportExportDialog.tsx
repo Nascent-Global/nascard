@@ -199,7 +199,16 @@ export default function ImportExportDialog() {
       if (!confirmed) return;
     }
     try {
-      await restoreDatabase(parsedBackup.payload, parsedBackup.media, restoreMode);
+      const restored = await restoreDatabase(
+        parsedBackup.payload,
+        parsedBackup.media,
+        restoreMode
+      );
+      if (restoreMode === "replace") {
+        // Everything here now comes from that backup, so it counts as the latest one
+        const madeAt = Date.parse(parsedBackup.payload.exportedAt);
+        if (Number.isFinite(madeAt)) useAppStore.getState().setLastBackupAt(madeAt);
+      }
       const firstProfile = await ensureDefaultProfile();
       const stillExists = useAppStore.getState().activeProfileId
         ? await db.profiles.get(useAppStore.getState().activeProfileId!)
@@ -208,7 +217,9 @@ export default function ImportExportDialog() {
         setActiveProfileId(firstProfile.id);
       }
       toast(
-        `Restored ${parsedBackup.payload.cards.length} cards`,
+        restored > 0
+          ? `Restored ${restored} ${restored === 1 ? "card" : "cards"}`
+          : "Your cards were already up to date",
         "success"
       );
       setParsedBackup(null);
@@ -427,8 +438,7 @@ export default function ImportExportDialog() {
         {tab === "import" && (
           <>
             <Typography variant="body2" color="textSecondary">
-              Choose an Anki deck (.apkg), a Nascard deck (.json) or backup (.zip), or a spreadsheet
-              (.csv, .tsv).
+              .apkg, .json, .zip, .csv or .tsv
             </Typography>
             <div className="flex flex-wrap items-center gap-2">
               <FilePickerButton
@@ -481,7 +491,7 @@ export default function ImportExportDialog() {
                   <FormControlLabel
                     value="merge"
                     control={<Radio size="small" />}
-                    label="Merge with existing data"
+                    label="Merge, keeping the newer version of each card"
                   />
                   <FormControlLabel
                     value="replace"
@@ -634,12 +644,7 @@ export default function ImportExportDialog() {
             </Button>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-              <div>
-                <Typography variant="h3">Full backup</Typography>
-                <Typography variant="body2" color="textSecondary">
-                  Everything, including images, audio and history
-                </Typography>
-              </div>
+              <Typography variant="h3">Full backup</Typography>
               <Button variant="tonal" onClick={() => void createBackup()}>
                 Back up now
               </Button>

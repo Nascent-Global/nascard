@@ -1,6 +1,5 @@
 "use client";
 
-import Typography from "@mui/material/Typography";
 import AppDialog from "./AppDialog";
 import { Kbd } from "./common";
 import { useAppStore } from "@/store/appStore";
@@ -9,13 +8,17 @@ const SHORTCUTS = [
   ["?", "Show this list"],
   ["Ctrl+K", "Search for any action or deck"],
   ["Alt+1 / 2 / 3 / 4", "Go to Decks / Browse / Stats / Quiz"],
+  ["Alt+5", "Go to Directories (installed app)"],
   ["N", "New deck"],
+  ["[", "Collapse or expand the sidebar"],
   ["↑ / ↓", "Move between decks, cards or quiz options"],
   ["← / →", "Hide or show subdecks"],
   ["Space / Enter / Tap", "Reveal card answer during study"],
+  ["Space / Enter", "Go to the next quiz question"],
   ["1 / 2 / 3 / 4", "Rate Again / Hard / Good / Easy (or Quiz options)"],
   ["↑ / ↓ / PgUp / PgDn", "Scroll a long card during study"],
-  ["Esc", "Leave study or quiz, or close a dialog"],
+  ["Esc", "Leave study, quiz or a file, or close a dialog"],
+  ["+ / - / 0", "Zoom a PDF, or fit it to the window"],
   ["Swipe ← / → / ↑", "Rate Again / Good / Easy (mobile)"],
   ["V", "Read card aloud (offline TTS)"],
   ["Ctrl+Z", "Undo last review in study session"],
@@ -25,6 +28,7 @@ const SHORTCUTS = [
   ["j / k / Enter / /", "Move, edit and search in Browse"],
   ["X / Delete", "Select or delete cards in Browse"],
   ["A", "Open Add Card dialog (outside inputs)"],
+  ["Arrows / Shift+Arrows", "Move or resize an image occlusion box"],
   ["Ctrl+Enter", "Save card in card editor"],
   ["Ctrl+Shift+P", "Switch profile"],
   ["Ctrl+I", "Import a file"],
@@ -42,10 +46,8 @@ export default function AboutDialog() {
     <AppDialog
       open={isOpen}
       onClose={() => setOpen(false)}
-      title="Nascard"
-      description="Offline-first spaced repetition flashcards with FSRS and SM-2 scheduling, Markdown and KaTeX."
+      title="Keyboard shortcuts"
     >
-      <Typography variant="h3">Keyboard shortcuts</Typography>
       <dl className="flex flex-col">
         {SHORTCUTS.map(([keys, desc]) => (
           <div
@@ -59,10 +61,6 @@ export default function AboutDialog() {
           </div>
         ))}
       </dl>
-      <Typography variant="body2" color="textSecondary">
-        All data stays on this device. Use{" "}
-        <strong>More options → Back up now</strong> regularly to keep a copy elsewhere.
-      </Typography>
     </AppDialog>
   );
 }

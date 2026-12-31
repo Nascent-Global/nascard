@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
@@ -18,41 +17,42 @@ import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
 import { Kbd, PageMessage } from "./common";
 import { SessionSkeleton } from "./skeletons";
 import MarkdownContent from "./MarkdownContent";
-import { db } from "@/lib/db/database";
 import { buildQuizQuestions, type QuizQuestion } from "@/lib/srs/quiz";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { isTtsSupported, speakText, stopSpeaking } from "@/lib/media/tts";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
+import { useProfileRows } from "./logic/useProfileRows";
+import { useSessionExit } from "./logic/useSessionExit";
 import { useFocusRecovery } from "./logic/useFocusRecovery";
+import { useAppStore } from "@/store/appStore";
 import { cn } from "@/lib/utils";
 
 export default function QuizSession() {
   const router = useRouter();
+  const exit = useSessionExit();
   const searchParams = useSearchParams();
   const quizRef = useRef<HTMLDivElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
-  /** First option, then "Next question", then the main action of the results */
+  /** The question takes the focus first: on an option, a second Space or Enter would answer it */
+  const promptRef = useRef<HTMLDivElement>(null);
+  /** "Next question", then the main action of the results */
   const mainActionRef = useRef<HTMLButtonElement>(null);
   const deckId = searchParams.get("deckId");
   const limitParam = Math.max(1, Math.min(100, Number(searchParams.get("limit") ?? 15) || 15));
   const profile = useActiveProfile();
+  const showKeyboardHints = useAppStore((s) => s.showKeyboardHints);
 
-  const data = useLiveQuery(async () => {
-    if (!profile) return null;
-    const allDecks = await db.decks.where("profileId").equals(profile.id).toArray();
-    const rootDeck = deckId ? allDecks.find((d) => d.id === deckId) : undefined;
+  const rows = useProfileRows(profile?.id);
+  const data = useMemo(() => {
+    if (!rows) return undefined;
+    const rootDeck = deckId ? rows.decks.find((d) => d.id === deckId) : undefined;
     if (deckId && !rootDeck) return { deck: undefined, cards: [] };
-
-    const scopeIds = new Set(
-      rootDeck ? getDeckAndDescendantIds(allDecks, rootDeck.id) : allDecks.map((d) => d.id)
+    const scope = new Set(
+      rootDeck ? getDeckAndDescendantIds(rows.decks, rootDeck.id) : rows.decks.map((d) => d.id)
     );
-    const allCards = await db.cards.where("profileId").equals(profile.id).toArray();
-    return {
-      deck: rootDeck,
-      cards: allCards.filter((c) => scopeIds.has(c.deckId)),
-    };
-  }, [deckId, profile]);
+    return { deck: rootDeck, cards: rows.cards.filter((c) => scope.has(c.deckId)) };
+  }, [deckId, rows]);
 
   const [questions, setQuestions] = useState<QuizQuestion[] | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -112,7 +112,7 @@ export default function QuizSession() {
 
   useFocusRecovery(
     quizRef,
-    mainActionRef,
+    selectedIdx === null && !finished ? promptRef : mainActionRef,
     `${currentQ ? currentIdx : "loading"}-${selectedIdx !== null}-${finished}`
   );
 
@@ -122,7 +122,7 @@ export default function QuizSession() {
 
       if (e.key === "Escape" && !e.repeat && !document.fullscreenElement) {
         e.preventDefault();
-        router.push("/");
+        router.push(exit.href);
         return;
       }
       if (finished || !currentQ) return;
@@ -158,7 +158,7 @@ export default function QuizSession() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finished, currentQ, selectedIdx, handleSelect, handleNext, router]);
+  }, [finished, currentQ, selectedIdx, handleSelect, handleNext, router, exit.href]);
 
   const progressPct = useMemo(() => {
     if (!questions || questions.length === 0) return 0;
@@ -174,13 +174,12 @@ export default function QuizSession() {
       <PageMessage
         title="Not enough cards for a quiz"
         action={
-          <Button variant="contained" component={Link} href="/">
-            Back to decks
+          <Button variant="contained" component={Link} href={exit.href}>
+            {exit.label}
           </Button>
         }
       >
-        Quiz mode uses Basic and Type-in cards with both Front and Back populated. Add a couple of
-        cards first.
+        Add a few cards with a front and a back first.
       </PageMessage>
     );
   }
@@ -188,11 +187,11 @@ export default function QuizSession() {
   return (
     <div
       ref={quizRef}
-      className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-3 pb-4 sm:px-6"
+      className="mx-auto flex w-full max-w-[53rem] flex-1 flex-col gap-4 px-4 py-4 sm:px-6 sm:py-6"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1">
-          <IconButton component={Link} href="/" aria-label="Back to decks" edge="start">
+          <IconButton component={Link} href={exit.href} aria-label={exit.label} edge="start">
             <ArrowBackIcon />
           </IconButton>
           <Typography variant="h2" component="h1" noWrap>
@@ -217,7 +216,7 @@ export default function QuizSession() {
           variant="outlined"
           className="flex flex-1 flex-col items-center justify-center gap-5 p-8 text-center"
         >
-          <div className="text-5xl font-medium tabular-nums">
+          <div className="text-5xl font-semibold tabular-nums">
             {Math.round((correctCount / questions.length) * 100)}%
           </div>
           <Typography variant="body2" color="textSecondary">
@@ -242,15 +241,20 @@ export default function QuizSession() {
             >
               New quiz
             </Button>
-            <Button component={Link} href="/">
-              Back to decks
+            <Button component={Link} href={exit.href}>
+              {exit.label}
             </Button>
           </div>
         </Paper>
       ) : (
         currentQ && (
           <div className="flex flex-1 flex-col gap-4">
-            <Paper variant="outlined" className="relative rounded-2xl px-12 py-10 text-center">
+            <Paper
+              ref={promptRef}
+              variant="outlined"
+              tabIndex={-1}
+              className="relative px-12 py-10 text-center outline-none"
+            >
               {isTtsSupported() && (
                 <IconButton
                   onClick={() => speakText(currentQ.prompt)}
@@ -261,7 +265,7 @@ export default function QuizSession() {
                   <VolumeUpIcon />
                 </IconButton>
               )}
-              <div className="text-lg sm:text-xl">
+              <div className="text-lg font-semibold sm:text-2xl">
                 <MarkdownContent content={currentQ.prompt} />
               </div>
             </Paper>
@@ -274,12 +278,11 @@ export default function QuizSession() {
                 return (
                   <ButtonBase
                     key={idx}
-                    ref={idx === 0 && !showResult ? mainActionRef : undefined}
                     disabled={showResult}
                     onClick={() => handleSelect(idx)}
                     className={cn(
-                      "flex items-start justify-start gap-3 rounded-xl border p-4 text-left text-sm transition-colors",
-                      !showResult && "border-outline bg-card hover:bg-muted",
+                      "flex items-start justify-start gap-3 rounded-lg border p-4 text-left text-sm transition-colors",
+                      !showResult && "border-border bg-card hover:border-outline hover:bg-muted",
                       showResult && isCorrect && "border-good bg-good/10 text-good",
                       showResult && isSelected && !isCorrect && "border-again bg-again/10 text-again",
                       showResult && !isSelected && !isCorrect && "border-border bg-card opacity-60"
@@ -310,6 +313,7 @@ export default function QuizSession() {
                 onClick={handleNext}
               >
                 {currentIdx + 1 >= questions.length ? "View results" : "Next question"}
+                {showKeyboardHints && <Kbd className="ml-3 hidden sm:inline">Space</Kbd>}
               </Button>
             )}
           </div>

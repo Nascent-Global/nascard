@@ -413,7 +413,6 @@ export default function CardEditorDialog() {
               setTags((prev) => prev.slice(0, -1));
             }
           }}
-          helperText="Press Enter to add a tag"
         />
         {(tags.length > 0 || suggestedTags.length > 0) && (
           <div className="flex flex-wrap items-center gap-1.5">

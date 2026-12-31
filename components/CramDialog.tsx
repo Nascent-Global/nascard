@@ -2,15 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import BookmarkAddIcon from "@mui/icons-material/BookmarkAddOutlined";
 import AppDialog from "./AppDialog";
 import SelectField from "./SelectField";
-import { createCramPreset, db } from "@/lib/db/database";
+import { createCramPreset } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
+import { useProfileRows } from "./logic/useProfileRows";
 
 type CramFilter = "all" | "new" | "lapsed" | "starred";
 
@@ -31,15 +31,11 @@ export default function CramDialog() {
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
 
-  const allTags = useLiveQuery(async () => {
-    if (!profile) return [];
-    const cards = await db.cards.where("profileId").equals(profile.id).toArray();
-    const set = new Set<string>();
-    for (const c of cards) {
-      for (const t of c.tags) set.add(t);
-    }
-    return Array.from(set).sort();
-  }, [profile]);
+  const cards = useProfileRows(profile?.id)?.cards;
+  const allTags = useMemo(
+    () => (isOpen ? Array.from(new Set(cards?.flatMap((c) => c.tags))).sort() : []),
+    [isOpen, cards]
+  );
 
   const [deckId, setDeckId] = useState("all");
   const [filter, setFilter] = useState<CramFilter>("all");
@@ -107,7 +103,6 @@ export default function CramDialog() {
       open={isOpen}
       onClose={closeDialog}
       title="Custom study / cram"
-      description="Practice outside your daily schedule without changing review intervals, or save the selection as a filtered deck."
       onSubmit={handleStart}
       actions={
         <>

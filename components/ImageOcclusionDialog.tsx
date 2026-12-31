@@ -243,7 +243,6 @@ export default function ImageOcclusionDialog() {
       open={isOpen}
       onClose={closeDialog}
       title="Image occlusion"
-      description="Choose a diagram, cover the labels to hide with boxes, and get one card per box."
       maxWidth="md"
       fullScreenOnMobile
       actions={
@@ -288,9 +287,6 @@ export default function ImageOcclusionDialog() {
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-outline bg-muted py-14 text-center outline-offset-2 transition-colors focus-within:outline-2 focus-within:outline-primary hover:bg-accent">
           <AddPhotoIcon fontSize="large" className="text-muted-foreground" />
           <span className="text-sm font-medium">Choose a diagram or image</span>
-          <span className="text-xs text-muted-foreground">
-            PNG, JPG, WebP or SVG
-          </span>
           <input
             type="file"
             accept="image/*"
@@ -347,9 +343,10 @@ export default function ImageOcclusionDialog() {
                 </div>
               ))}
             </div>
-            <p id="occ-box-help" className="text-center text-xs text-muted-foreground">
-              Drag on the image, or add a box and use the arrow keys to move it. Hold Shift to
-              resize, press Delete to remove.
+            <p className="text-xs text-muted-foreground">Drag to draw a box</p>
+            {/* Read out when a box has focus; AboutDialog lists the same keys */}
+            <p id="occ-box-help" className="sr-only">
+              Arrow keys move the box, Shift and arrow keys resize it, Delete removes it.
             </p>
           </div>
 
@@ -414,7 +411,6 @@ export default function ImageOcclusionDialog() {
               label="Tags"
               value={tagsText}
               onChange={(e) => setTagsText(e.target.value)}
-              helperText="Separate with commas or spaces"
             />
           </div>
         </div>

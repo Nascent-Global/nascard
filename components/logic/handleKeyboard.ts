@@ -6,6 +6,7 @@ import { useAppStore } from "@/store/appStore";
 import { toggleFullScreen } from "./fullScreen";
 import { exportDatabase } from "@/lib/db/database";
 import { buildBackupZip, formatBackupFilename } from "@/lib/io/backup";
+import { canUseDirectories } from "@/lib/library/client";
 import { saveFile } from "@/lib/io/saveFile";
 
 /** True when a key press belongs to a field, dropdown, menu or dialog rather than the page. */
@@ -31,14 +32,17 @@ export function isActivatable(target: EventTarget | null): boolean {
 }
 
 /** Pages in navigation order: Alt+1 opens the first one */
-const PAGE_SHORTCUTS = ["/", "/browse", "/stats", "/quiz"];
+const PAGE_SHORTCUTS = ["/", "/browse", "/stats", "/quiz", "/directories"];
 
 export async function createBackup() {
-  const { toast } = useAppStore.getState();
+  const { toast, setLastBackupAt } = useAppStore.getState();
   try {
     const { payload, media } = await exportDatabase();
     const saved = await saveFile(formatBackupFilename(), await buildBackupZip(payload, media));
-    if (saved) toast("Backup saved", "success");
+    if (saved) {
+      setLastBackupAt(Date.parse(payload.exportedAt));
+      toast("Backup saved", "success");
+    }
   } catch (err) {
     toast(err instanceof Error ? err.message : "Could not create the backup", "error");
   }
@@ -110,10 +114,11 @@ export function useGlobalShortcuts() {
       }
 
       // e.code, because Alt changes the character on some keyboard layouts
-      const page = /^Digit([1-4])$/.exec(e.code);
+      const page = /^Digit([1-5])$/.exec(e.code);
       if (page && e.altKey && !isCtrl && !isShift && !isTypingTarget(e.target)) {
         e.preventDefault();
-        router.push(PAGE_SHORTCUTS[Number(page[1]) - 1]);
+        const href = PAGE_SHORTCUTS[Number(page[1]) - 1];
+        if (href !== "/directories" || canUseDirectories()) router.push(href);
         return;
       }
 
@@ -132,6 +137,9 @@ export function useGlobalShortcuts() {
       if (e.key === "?") {
         e.preventDefault();
         store.setAboutOpen(true);
+      } else if (e.key === "[") {
+        e.preventDefault();
+        store.toggleSidebar();
       } else if (!isShift && key === "a") {
         e.preventDefault();
         store.openAddCard();

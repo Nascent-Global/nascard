@@ -11,6 +11,7 @@ import AddIcon from "@mui/icons-material/Add";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import BoltIcon from "@mui/icons-material/BoltOutlined";
 import DownloadIcon from "@mui/icons-material/DownloadOutlined";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
 import LayersIcon from "@mui/icons-material/LayersOutlined";
 import PaletteIcon from "@mui/icons-material/PaletteOutlined";
@@ -22,9 +23,12 @@ import StyleIcon from "@mui/icons-material/StyleOutlined";
 import UploadIcon from "@mui/icons-material/FileUploadOutlined";
 import { Kbd } from "./common";
 import { db } from "@/lib/db/database";
+import { canUseDirectories } from "@/lib/library/client";
+import { directoryHref } from "@/lib/library/paths";
 import { useAppStore } from "@/store/appStore";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { useDeckStore } from "@/store/createDeckStore";
+import { startAddingDirectory } from "@/store/directoryStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { createBackup } from "./logic/handleKeyboard";
 import { cn } from "@/lib/utils";
@@ -59,6 +63,13 @@ export default function CommandPalette() {
     [profile]
   );
   const presets = useMemo(() => rawPresets ?? [], [rawPresets]);
+  const directories = useLiveQuery(
+    () =>
+      profile && canUseDirectories()
+        ? db.directories.where("profileId").equals(profile.id).sortBy("name")
+        : [],
+    [profile]
+  );
 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -240,9 +251,35 @@ export default function CommandPalette() {
       });
     }
 
+    if (canUseDirectories()) {
+      list.push({
+        id: "act-add-directory",
+        group: "Directories",
+        label: "Add Directory",
+        icon: AddIcon,
+        onSelect: () => {
+          close();
+          void startAddingDirectory();
+        },
+      });
+    }
+    for (const directory of directories ?? []) {
+      list.push({
+        id: `directory-${directory.id}`,
+        group: "Directories",
+        label: directory.name,
+        icon: FolderIcon,
+        onSelect: () => {
+          close();
+          router.push(directoryHref(directory.id));
+        },
+      });
+    }
+
     return list;
   }, [
     decks,
+    directories,
     presets,
     router,
     setOpen,
@@ -307,7 +344,7 @@ export default function CommandPalette() {
           fullWidth
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search commands, decks and saved presets"
+          placeholder="Search commands, decks and directories"
           slotProps={{
             input: {
               role: "combobox",

@@ -5,13 +5,13 @@ import type {} from "@mui/material/themeCssVarsAugmentation";
  * Nascard Material theme. DESIGN.md documents the roles; keep the two in sync.
  *
  * `primary` is the color for text, icons, outlines and focus rings, so in light
- * mode it is Ink: yellow on ivory is only 1.37:1. Yellow lives in `brand` and is
- * used for fills that carry Ink on top.
+ * mode it is near black and in dark mode near white. Yellow lives in `brand` and
+ * is used for fills that carry Ink on top.
  */
-const YELLOW = "#FFD21A";
-const INK = "#25231F";
-const IVORY = "#FAF8F2";
-const DARK = "#181818";
+const YELLOW = "#FFD21F";
+const INK = "#191919";
+const PAPER = "#FAF9F6";
+const GRAPHITE = "#111113";
 
 interface BrandColor {
   main: string;
@@ -22,17 +22,30 @@ interface BrandColor {
 interface SurfaceColor {
   container: string;
   containerHigh: string;
+  /** The current place or item: a quiet yellow, never the brand fill */
+  selected: string;
   outline: string;
+}
+
+interface ChartColor {
+  main: string;
+  neutral: string;
+  heat1: string;
+  heat2: string;
+  heat3: string;
+  heat4: string;
 }
 
 declare module "@mui/material/styles" {
   interface Palette {
     brand: BrandColor;
     surface: SurfaceColor;
+    chart: ChartColor;
   }
   interface PaletteOptions {
     brand: BrandColor;
     surface: SurfaceColor;
+    chart: ChartColor;
   }
 }
 
@@ -42,9 +55,10 @@ declare module "@mui/material/Button" {
   }
 }
 
-const brand: BrandColor = { main: YELLOW, hover: "#F2C400", contrastText: INK };
+const brand: BrandColor = { main: YELLOW, hover: "#F2C510", contrastText: INK };
 
 const PILL = 999;
+const CONTROL_RADIUS = 8;
 const INSET_FOCUS_RING = { "&.Mui-focusVisible": { outlineOffset: -2 } };
 
 export const theme = createTheme({
@@ -54,32 +68,60 @@ export const theme = createTheme({
   colorSchemes: {
     light: {
       palette: {
-        primary: { main: INK, contrastText: IVORY },
-        secondary: { main: "#625E54", contrastText: IVORY },
-        error: { main: "#B3261E", contrastText: IVORY },
-        warning: { main: "#8F4E00", contrastText: IVORY },
-        success: { main: "#1E6B3A", contrastText: IVORY },
-        info: { main: "#1F5FA8", contrastText: IVORY },
-        background: { default: IVORY, paper: "#FFFEFB" },
-        text: { primary: INK, secondary: "#625E54" },
-        divider: "#DDD8C9",
+        primary: { main: INK, contrastText: "#FFFFFF" },
+        secondary: { main: "#65635D", contrastText: "#FFFFFF" },
+        error: { main: "#B3261E", contrastText: "#FFFFFF" },
+        warning: { main: "#8F4E00", contrastText: "#FFFFFF" },
+        success: { main: "#1E6B3A", contrastText: "#FFFFFF" },
+        info: { main: "#1F5FA8", contrastText: "#FFFFFF" },
+        background: { default: PAPER, paper: "#FFFFFF" },
+        text: { primary: "#18181B", secondary: "#65635D" },
+        action: { active: "#65635D" },
+        divider: "#E5E3DC",
         brand,
-        surface: { container: "#F3F0E6", containerHigh: "#EBE7DA", outline: "#7B776C" },
+        surface: {
+          container: "#F2F1EB",
+          containerHigh: "#E9E7E0",
+          selected: "#FFF0B3",
+          outline: "#85827A",
+        },
+        chart: {
+          main: "#DDAA0C",
+          neutral: "#8A8C96",
+          heat1: "#FFEDAD",
+          heat2: "#FFDC5C",
+          heat3: "#E0AE10",
+          heat4: "#A67A00",
+        },
       },
     },
     dark: {
       palette: {
-        primary: { main: YELLOW, contrastText: INK },
-        secondary: { main: "#CBC6BA", contrastText: INK },
+        primary: { main: "#F4F4F5", contrastText: INK },
+        secondary: { main: "#A9A9B2", contrastText: INK },
         error: { main: "#FFB4AB", contrastText: INK },
         warning: { main: "#FFB870", contrastText: INK },
         success: { main: "#86D89B", contrastText: INK },
         info: { main: "#A3C9FF", contrastText: INK },
-        background: { default: DARK, paper: "#212120" },
-        text: { primary: IVORY, secondary: "#CBC6BA" },
-        divider: "#3B3A37",
+        background: { default: GRAPHITE, paper: "#1C1C1F" },
+        text: { primary: "#F4F4F5", secondary: "#A9A9B2" },
+        action: { active: "#A9A9B2" },
+        divider: "#2F2F35",
         brand,
-        surface: { container: "#282826", containerHigh: "#323230", outline: "#969083" },
+        surface: {
+          container: "#19191C",
+          containerHigh: "#2A2A2F",
+          selected: "#3B3315",
+          outline: "#74747E",
+        },
+        chart: {
+          main: "#E3B416",
+          neutral: "#80828D",
+          heat1: "#4B3F12",
+          heat2: "#7F6714",
+          heat3: "#BF9818",
+          heat4: "#FFD21F",
+        },
       },
     },
   },
@@ -87,12 +129,14 @@ export const theme = createTheme({
   spacing: "0.5rem",
   shape: { borderRadius: 12 },
   typography: {
-    fontFamily: '"Roboto Variable", Roboto, system-ui, sans-serif',
-    h1: { fontSize: "1.75rem", lineHeight: 1.29, fontWeight: 500, letterSpacing: 0 },
-    h2: { fontSize: "1.375rem", lineHeight: 1.27, fontWeight: 500, letterSpacing: 0 },
-    h3: { fontSize: "1rem", lineHeight: 1.5, fontWeight: 500, letterSpacing: "0.009em" },
+    fontFamily: '"Inter Variable", Inter, system-ui, sans-serif',
+    h1: { fontSize: "1.75rem", lineHeight: 1.25, fontWeight: 600, letterSpacing: "-0.02em" },
+    h2: { fontSize: "1.25rem", lineHeight: 1.35, fontWeight: 600, letterSpacing: "-0.012em" },
+    h3: { fontSize: "1rem", lineHeight: 1.5, fontWeight: 600, letterSpacing: "-0.006em" },
+    // Dialog titles
+    h6: { fontSize: "1.25rem", lineHeight: 1.35, fontWeight: 600, letterSpacing: "-0.012em" },
     subtitle2: { fontWeight: 500 },
-    button: { textTransform: "none", fontWeight: 500, letterSpacing: "0.007em" },
+    button: { textTransform: "none", fontWeight: 500, letterSpacing: 0 },
   },
   components: {
     MuiButtonBase: {
@@ -102,6 +146,8 @@ export const theme = createTheme({
             outline: `2px solid ${theme.vars.palette.primary.main}`,
             outlineOffset: 2,
           },
+          // MUI also pulses a dark circle on the focused button. The ring is enough.
+          "& .MuiTouchRipple-ripplePulsate": { display: "none" },
         }),
       },
     },
@@ -109,9 +155,9 @@ export const theme = createTheme({
       defaultProps: { disableElevation: true },
       styleOverrides: {
         root: ({ theme }) => ({
-          borderRadius: PILL,
+          borderRadius: CONTROL_RADIUS,
           whiteSpace: "nowrap",
-          paddingInline: "1.25rem",
+          paddingInline: "1rem",
           variants: [
             {
               props: { variant: "contained", color: "primary" },
@@ -131,7 +177,14 @@ export const theme = createTheme({
             },
             {
               props: { variant: "outlined", color: "primary" },
-              style: { borderColor: theme.vars.palette.surface.outline },
+              style: {
+                borderColor: theme.vars.palette.divider,
+                backgroundColor: theme.vars.palette.background.paper,
+                "&:hover": {
+                  borderColor: theme.vars.palette.surface.outline,
+                  backgroundColor: theme.vars.palette.background.paper,
+                },
+              },
             },
             { props: { variant: "text" }, style: { paddingInline: "0.75rem" } },
             { props: { size: "small" }, style: { paddingInline: "0.875rem" } },
@@ -145,7 +198,7 @@ export const theme = createTheme({
     MuiFab: {
       styleOverrides: {
         root: ({ theme }) => ({
-          borderRadius: 16,
+          borderRadius: 12,
           boxShadow: theme.vars.shadows[2],
           variants: [
             {
@@ -170,7 +223,7 @@ export const theme = createTheme({
     MuiDialog: {
       styleOverrides: {
         paper: ({ theme }) => ({
-          borderRadius: 28,
+          borderRadius: 12,
           boxShadow: theme.vars.shadows[6],
           "&.MuiDialog-paperFullScreen": { borderRadius: 0 },
         }),
@@ -181,22 +234,25 @@ export const theme = createTheme({
     MuiTextField: { defaultProps: { size: "small", fullWidth: true } },
     MuiOutlinedInput: {
       styleOverrides: {
-        root: { borderRadius: 8 },
+        root: ({ theme }) => ({
+          borderRadius: CONTROL_RADIUS,
+          backgroundColor: theme.vars.palette.background.paper,
+        }),
         notchedOutline: ({ theme }) => ({ borderColor: theme.vars.palette.surface.outline }),
       },
     },
-    MuiChip: { styleOverrides: { root: { borderRadius: 8, fontWeight: 500 } } },
+    MuiChip: { styleOverrides: { root: { borderRadius: 6, fontWeight: 500 } } },
     MuiToggleButton: {
       styleOverrides: {
         root: ({ theme }) => ({
-          borderColor: theme.vars.palette.surface.outline,
-          borderRadius: PILL,
+          borderColor: theme.vars.palette.divider,
+          borderRadius: CONTROL_RADIUS,
           color: theme.vars.palette.text.primary,
           paddingInline: "0.875rem",
           paddingBlock: "0.3125rem",
           "&.Mui-selected, &.Mui-selected:hover": {
-            backgroundColor: theme.vars.palette.brand.main,
-            color: theme.vars.palette.brand.contrastText,
+            backgroundColor: theme.vars.palette.surface.selected,
+            color: theme.vars.palette.text.primary,
           },
         }),
       },
@@ -208,7 +264,10 @@ export const theme = createTheme({
           borderRadius: PILL,
           backgroundColor: theme.vars.palette.surface.containerHigh,
         }),
-        bar: { borderRadius: PILL },
+        bar: ({ theme }) => ({
+          borderRadius: PILL,
+          backgroundColor: theme.vars.palette.brand.main,
+        }),
       },
     },
     MuiTooltip: { defaultProps: { enterDelay: 400 } },

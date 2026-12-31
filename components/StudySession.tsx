@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Divider from "@mui/material/Divider";
@@ -15,30 +14,32 @@ import Paper from "@mui/material/Paper";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import CheckCircleIcon from "@mui/icons-material/CheckCircleOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import CloseIcon from "@mui/icons-material/Close";
+import EditIcon from "@mui/icons-material/EditOutlined";
+import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
+import StarIcon from "@mui/icons-material/Star";
 import UndoIcon from "@mui/icons-material/Undo";
-import { Kbd, PageMessage } from "./common";
+import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
+import { Kbd, PageMessage, Tag } from "./common";
 import { SessionSkeleton } from "./skeletons";
+import SessionComplete from "./SessionComplete";
 import MarkdownContent from "./MarkdownContent";
 import OcclusionCardView from "./OcclusionCardView";
 import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
-import { db, recordReview, undoReview, updateCard } from "@/lib/db/database";
+import { recordReview, undoReview, updateCard } from "@/lib/db/database";
 import type { Card, Rating } from "@/lib/db/types";
-import {
-  computeDeckCounts,
-  getStudyDayStart,
-  pickNextCard,
-  previewIntervals,
-} from "@/lib/srs/sm2";
+import { computeDeckCounts, getStudyDayStart, pickNextCard, previewIntervals } from "@/lib/srs/sm2";
 import { renderClozeText } from "@/lib/srs/cloze";
+import { readsBetterLeftAligned } from "@/lib/srs/cardLayout";
 import { diffTypedAnswer } from "@/lib/srs/diff";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { isTtsSupported, speakText, stopSpeaking } from "@/lib/media/tts";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
+import { useProfileRows } from "./logic/useProfileRows";
+import { useSessionExit } from "./logic/useSessionExit";
 import { useFocusRecovery } from "./logic/useFocusRecovery";
 import { cn } from "@/lib/utils";
 
@@ -47,8 +48,15 @@ interface UndoEntry {
   reviewLogId: string;
 }
 
+/** Each deck or custom study link is a new session, with its own progress and undo history */
 export default function StudySession() {
+  const searchParams = useSearchParams();
+  return <Session key={searchParams.toString()} />;
+}
+
+function Session() {
   const router = useRouter();
+  const exit = useSessionExit();
   const searchParams = useSearchParams();
   const deckId = searchParams.get("deckId");
   const mode = searchParams.get("mode");
@@ -107,41 +115,32 @@ export default function StudySession() {
       profile?.enableFuzz,
       profile?.leechThreshold,
       profile?.leechAction,
-    ]
+    ],
   );
 
-  const anyDialogOpen =
-    isCardDialogOpen || isPreferencesOpen || isImportExportOpen || isAboutOpen;
+  const anyDialogOpen = isCardDialogOpen || isPreferencesOpen || isImportExportOpen || isAboutOpen;
 
-  const data = useLiveQuery(async () => {
-    if (!profile) return null;
+  // Changes after every rating, but only the rated card is read again
+  const rows = useProfileRows(profile?.id);
+  const data = useMemo(() => {
+    if (!profile || !rows) return undefined;
     if (!deckId && !isCramMode) return null;
 
-    const allDecks = await db.decks.where("profileId").equals(profile.id).toArray();
-    const rootDeck = deckId ? allDecks.find((d) => d.id === deckId) : undefined;
+    const rootDeck = deckId ? rows.decks.find((d) => d.id === deckId) : undefined;
+    if (deckId && !rootDeck) return { deck: undefined, cards: [], reviewsToday: [] };
 
-    if (deckId && !rootDeck) {
-      return { deck: undefined, cards: [], reviewsToday: [] };
-    }
-
-    const scopeDeckIds = rootDeck
-      ? getDeckAndDescendantIds(allDecks, rootDeck.id)
-      : allDecks.map((d) => d.id);
-
-    const [allProfileCards, allProfileReviews] = await Promise.all([
-      db.cards.where("profileId").equals(profile.id).toArray(),
-      db.reviews.where("profileId").equals(profile.id).toArray(),
-    ]);
-
-    const scopeSet = new Set(scopeDeckIds);
-    const cards = allProfileCards.filter((c) => scopeSet.has(c.deckId));
-    const dayStart = getStudyDayStart(Date.now(), profile.dayRolloverHour);
-    const reviewsToday = allProfileReviews.filter(
-      (r) => scopeSet.has(r.deckId) && r.reviewedAt >= dayStart
+    const scope = new Set(
+      rootDeck ? getDeckAndDescendantIds(rows.decks, rootDeck.id) : rows.decks.map((d) => d.id),
     );
-
-    return { deck: rootDeck, cards, reviewsToday };
-  }, [deckId, isCramMode, profile]);
+    const dayStart = getStudyDayStart(Date.now(), profile.dayRolloverHour);
+    return {
+      deck: rootDeck,
+      cards: rows.cards.filter((c) => scope.has(c.deckId)),
+      reviewsToday: rows.recentReviews.filter(
+        (r) => r.reviewedAt >= dayStart && scope.has(r.deckId),
+      ),
+    };
+  }, [deckId, isCramMode, profile, rows]);
 
   // Initialize cram queue once data loads
   useEffect(() => {
@@ -183,8 +182,7 @@ export default function StudySession() {
     }
     const candidates = pendingAdvance
       ? data.cards.filter(
-          (c) =>
-            !(c.id === pendingAdvance.cardId && c.updatedAt === pendingAdvance.oldUpdatedAt)
+          (c) => !(c.id === pendingAdvance.cardId && c.updatedAt === pendingAdvance.oldUpdatedAt),
         )
       : data.cards;
     return pickNextCard(candidates, data.reviewsToday, profile, data.deck);
@@ -243,7 +241,7 @@ export default function StudySession() {
             desiredRetention: scheduleOptions.desiredRetention,
           })
         : null,
-    [activeCard, isCramMode, scheduleOptions.scheduler, scheduleOptions.desiredRetention]
+    [activeCard, isCramMode, scheduleOptions.scheduler, scheduleOptions.desiredRetention],
   );
 
   const handleRate = useCallback(
@@ -285,13 +283,10 @@ export default function StudySession() {
             leechSuspended
               ? "Leech detected — card tagged #leech & auto-suspended"
               : "Leech detected — card tagged #leech (consider rewriting)",
-            "error"
+            "error",
           );
         }
-        setUndoStack((prev) => [
-          ...prev.slice(-24),
-          { previousCard, reviewLogId: reviewLog.id },
-        ]);
+        setUndoStack((prev) => [...prev.slice(-24), { previousCard, reviewLogId: reviewLog.id }]);
         setSessionReviewed((n) => n + 1);
         if (rating >= 2) setSessionPassed((n) => n + 1);
         setSessionTotalMs((ms) => ms + elapsedMs);
@@ -305,7 +300,7 @@ export default function StudySession() {
         setIsRating(false);
       }
     },
-    [activeCard, isRating, isCramMode, scheduleOptions, toast]
+    [activeCard, isRating, isCramMode, scheduleOptions, toast],
   );
 
   const handleUndo = useCallback(async () => {
@@ -339,10 +334,18 @@ export default function StudySession() {
     toast("Card suspended (un-suspend in Browse)", "info");
   }, [activeCard, isCramMode, toast]);
 
+  // Right after a rating there can be no card for a moment, until the saved review comes back
+  const isComplete =
+    Boolean(data) &&
+    !activeCard &&
+    !pendingAdvance &&
+    !isRating &&
+    (!isCramMode || cramQueue !== null);
+
   useFocusRecovery(
     sessionRef,
     mainActionRef,
-    `${data ? "ready" : "loading"}-${activeCard?.id ?? "done"}-${revealed}-${sessionReviewed}`
+    `${isComplete ? "complete" : "studying"}-${activeCard?.id ?? "none"}-${revealed}-${sessionReviewed}`,
   );
 
   // Study keyboard shortcuts
@@ -364,7 +367,7 @@ export default function StudySession() {
       // Full screen has its own use for Escape
       if (e.key === "Escape" && !e.repeat && !document.fullscreenElement) {
         e.preventDefault();
-        router.push("/");
+        router.push(exit.href);
         return;
       }
 
@@ -438,16 +441,17 @@ export default function StudySession() {
     handleSuspend,
     openEditCard,
     router,
+    exit.href,
   ]);
 
-  const backToDecks = (
-    <Button ref={mainActionRef} variant="contained" component={Link} href="/">
-      Back to decks
+  const backButton = (
+    <Button ref={mainActionRef} variant="contained" component={Link} href={exit.href}>
+      {exit.label}
     </Button>
   );
 
   if (!deckId && !isCramMode) {
-    return <PageMessage title="No deck selected" action={backToDecks} />;
+    return <PageMessage title="No deck selected" action={backButton} />;
   }
 
   if (data === null || data === undefined) {
@@ -456,7 +460,7 @@ export default function StudySession() {
 
   if (deckId && !data.deck) {
     return (
-      <PageMessage title="Deck not found" action={backToDecks}>
+      <PageMessage title="Deck not found" action={backButton}>
         This deck may have been deleted or belongs to a different profile.
       </PageMessage>
     );
@@ -472,7 +476,44 @@ export default function StudySession() {
     ? data.deck
       ? data.deck.title
       : "Custom study"
-    : data.deck?.title ?? "Study";
+    : (data.deck?.title ?? "Study");
+
+  if (isComplete && data.deck && data.cards.length === 0) {
+    return (
+      <PageMessage
+        title="This deck has no cards yet"
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button component={Link} href={exit.href}>
+              {exit.label}
+            </Button>
+            <Button
+              ref={mainActionRef}
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => openAddCard(data.deck!.id)}
+            >
+              Add cards
+            </Button>
+          </div>
+        }
+      />
+    );
+  }
+
+  if (isComplete) {
+    return (
+      <SessionComplete
+        deckTitle={headerTitle}
+        isCram={isCramMode}
+        reviewed={sessionReviewed}
+        passed={sessionPassed}
+        totalMs={sessionTotalMs}
+        onUndo={!isCramMode && undoStack.length > 0 ? () => void handleUndo() : undefined}
+        mainActionRef={mainActionRef}
+      />
+    );
+  }
 
   const isCloze = activeCard?.cardType === "cloze";
   const clozeIdx = activeCard?.clozeIndex ?? 1;
@@ -487,8 +528,15 @@ export default function StudySession() {
       : activeCard.answer
     : "";
 
+  // Both sides together: a centered question above a left-aligned answer looks broken
+  const alignment =
+    readsBetterLeftAligned(activeCard?.question ?? "") ||
+    readsBetterLeftAligned(activeCard?.answer ?? "")
+      ? "text-left"
+      : "text-center";
+
   const remaining = isCramMode
-    ? cramQueue?.length ?? 0
+    ? (cramQueue?.length ?? 0)
     : counts
       ? counts.newCount + counts.learnCount + counts.dueCount
       : 0;
@@ -507,59 +555,55 @@ export default function StudySession() {
       rating: 1,
       label: "Again",
       cramHint: "Repeat",
-      className: "bg-again/10 text-again hover:bg-again/16",
+      className: "bg-again/10 text-again hover:bg-again/16 border-again/25",
     },
     {
       rating: 2,
       label: "Hard",
       cramHint: "Done",
-      className: "bg-hard/10 text-hard hover:bg-hard/16",
+      className: "bg-hard/10 text-hard hover:bg-hard/16 border-hard/25",
     },
     {
       rating: 3,
       label: "Good",
       cramHint: "Done",
-      className: "bg-good/10 text-good hover:bg-good/16",
+      className: "bg-good/10 text-good hover:bg-good/16 border-good/25",
     },
     {
       rating: 4,
       label: "Easy",
       cramHint: "Done",
-      className: "bg-easy/10 text-easy hover:bg-easy/16",
+      className: "bg-easy/10 text-easy hover:bg-easy/16 border-easy/25",
     },
   ];
 
   return (
     <div
       ref={sessionRef}
-      className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-4 px-4 py-3 sm:px-6 sm:py-5"
+      className="mx-auto flex h-full min-h-0 w-full max-w-[53rem] flex-col gap-4 px-4 py-3 sm:px-6 sm:py-5"
     >
-      {/* Header bar */}
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1">
-          <IconButton component={Link} href="/" aria-label="Back to decks" title="Back to decks (Esc)" edge="start">
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography variant="h2" component="h1" noWrap>
+      <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <IconButton
+          component={Link}
+          href={exit.href}
+          aria-label={exit.label}
+          title={`${exit.label} (Esc)`}
+          edge="start"
+          className="justify-self-start"
+        >
+          <CloseIcon />
+        </IconButton>
+        <div className="min-w-0 text-center">
+          <Typography variant="h3" component="h1" noWrap>
             {headerTitle}
           </Typography>
+          {isCramMode && data.deck && <p className="text-xs text-muted-foreground">Custom study</p>}
         </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <span className="mr-2 text-sm text-muted-foreground tabular-nums">
-            {showAnswerTimer && activeCard && (
-              <span className="mr-4 hidden sm:inline">{elapsedSec}s</span>
-            )}
-            {remaining} left
-          </span>
-          {!isCramMode && undoStack.length > 0 && (
-            <IconButton
-              onClick={() => void handleUndo()}
-              title="Undo last review (Ctrl+Z)"
-              aria-label="Undo last review"
-            >
-              <UndoIcon />
-            </IconButton>
+        <div className="flex items-center justify-self-end">
+          {showAnswerTimer && activeCard && (
+            <span className="mr-2 hidden text-sm text-muted-foreground tabular-nums sm:inline">
+              {elapsedSec}s
+            </span>
           )}
           {activeCard && (
             <>
@@ -568,35 +612,15 @@ export default function StudySession() {
                 aria-haspopup="menu"
                 aria-expanded={menuAnchor !== null}
                 aria-label="Card actions"
+                edge="end"
               >
-                <MoreVertIcon />
+                <MoreHorizIcon />
               </IconButton>
               <Menu
                 anchorEl={menuAnchor}
                 open={menuAnchor !== null}
                 onClose={() => setMenuAnchor(null)}
               >
-                <MenuItem onClick={() => selectAction(() => openEditCard(activeCard.id))}>
-                  Edit card
-                </MenuItem>
-                <MenuItem onClick={() => selectAction(() => void handleToggleStar())}>
-                  {activeCard.isStarred ? "Remove star" : "Star card"}
-                </MenuItem>
-                {isTtsSupported() && (
-                  <MenuItem
-                    onClick={() =>
-                      selectAction(() =>
-                        speakText(
-                          revealed
-                            ? activeCard.answer || activeCard.question
-                            : activeCard.question
-                        )
-                      )
-                    }
-                  >
-                    Read aloud
-                  </MenuItem>
-                )}
                 <MenuItem onClick={() => selectAction(() => void handleSuspend())}>
                   Suspend card
                 </MenuItem>
@@ -604,87 +628,29 @@ export default function StudySession() {
             </>
           )}
         </div>
-      </div>
+      </header>
 
       {activeCard && (
-        <LinearProgress
-          variant="determinate"
-          value={progressPct}
-          aria-label="Session progress"
-          className="shrink-0"
-        />
+        <div className="flex shrink-0 items-center gap-3">
+          <LinearProgress
+            variant="determinate"
+            value={progressPct}
+            aria-label="Session progress"
+            className="flex-1"
+          />
+          <span className="text-sm text-muted-foreground tabular-nums">{remaining} left</span>
+        </div>
       )}
 
-      {/* Main Card Area or Completion State */}
-      {!activeCard ? (
-        <Paper
-          variant="outlined"
-          className="flex flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-6 text-center"
-        >
-          <div className="flex size-16 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand">
-            <CheckCircleIcon fontSize="large" />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Typography variant="h2">
-              {isCramMode
-                ? "Cram session complete!"
-                : data.cards.length === 0
-                  ? "This deck has no cards yet"
-                  : "You're all caught up!"}
-            </Typography>
-            <Typography variant="body2" color="textSecondary">
-              {isCramMode
-                ? "Your regular review schedule was left untouched."
-                : data.cards.length === 0
-                  ? "Add flashcards to begin studying."
-                  : "No new, learning, or due cards remain for today."}
-            </Typography>
-          </div>
-
-          {sessionReviewed > 0 && (
-            <dl className="grid grid-cols-3 gap-8 rounded-xl bg-muted px-8 py-4">
-              {[
-                ["Reviewed", String(sessionReviewed)],
-                ["Recall", `${Math.round((sessionPassed / sessionReviewed) * 100)}%`],
-                ["Time", `${Math.max(1, Math.round(sessionTotalMs / 1000 / 60))}m`],
-              ].map(([label, value]) => (
-                <div key={label} className="flex flex-col-reverse">
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="text-xl font-medium tabular-nums">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-
-          <div className="flex flex-wrap justify-center gap-2">
-            {data.deck && data.cards.length === 0 ? (
-              <>
-                <Button component={Link} href="/">
-                  Back to decks
-                </Button>
-                <Button
-                  ref={mainActionRef}
-                  variant="contained"
-                  startIcon={<AddIcon />}
-                  onClick={() => openAddCard(data.deck!.id)}
-                >
-                  Add cards
-                </Button>
-              </>
-            ) : (
-              backToDecks
-            )}
-          </div>
-        </Paper>
-      ) : (
+      {activeCard && (
         <>
           <Paper
             variant="outlined"
             className={cn(
-              "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl transition-colors",
+              "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl transition-colors",
               swipeHint === "again" && "border-again",
               swipeHint === "good" && "border-good",
-              swipeHint === "easy" && "border-easy"
+              swipeHint === "easy" && "border-easy",
             )}
             onTouchStart={(e) => {
               const t = e.touches[0];
@@ -726,24 +692,73 @@ export default function StudySession() {
                   "pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-full px-4 py-1 text-sm font-medium text-background capitalize",
                   swipeHint === "again" && "bg-again",
                   swipeHint === "good" && "bg-good",
-                  swipeHint === "easy" && "bg-easy"
+                  swipeHint === "easy" && "bg-easy",
                 )}
               >
                 {swipeHint}
               </div>
             )}
 
+            <div className="flex shrink-0 items-center justify-between gap-3 pt-3 pr-3 pl-5">
+              <div className="flex min-w-0 flex-wrap gap-1 overflow-hidden">
+                {activeCard.tags.slice(0, 3).map((t) => (
+                  <Tag key={t} className="text-muted-foreground">
+                    #{t}
+                  </Tag>
+                ))}
+              </div>
+              <div className="flex shrink-0">
+                {isTtsSupported() && (
+                  <IconButton
+                    size="small"
+                    onClick={() =>
+                      speakText(
+                        revealed ? activeCard.answer || activeCard.question : activeCard.question,
+                      )
+                    }
+                    title="Read aloud (V)"
+                    aria-label="Read aloud"
+                  >
+                    <VolumeUpIcon fontSize="small" />
+                  </IconButton>
+                )}
+                <IconButton
+                  size="small"
+                  onClick={() => void handleToggleStar()}
+                  title="Star card (*)"
+                  aria-label="Star card"
+                  aria-pressed={activeCard.isStarred}
+                >
+                  {activeCard.isStarred ? (
+                    <StarIcon fontSize="small" className="text-hard" />
+                  ) : (
+                    <StarBorderIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </div>
+            </div>
+
             {/* Front & Back */}
             <div
               ref={cardScrollRef}
-              className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-6 py-10 sm:px-12 [&>:first-child]:mt-auto [&>:last-child]:mb-auto"
+              className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-5 py-6 sm:px-12 sm:pb-10 [&>:first-child]:mt-auto [&>:last-child]:mb-auto"
               onClick={(e) => {
                 if (!revealed && activeCard.cardType !== "type" && !isTypingTarget(e.target)) {
                   setRevealed(true);
                 }
               }}
             >
-              <div className="text-center text-xl sm:text-2xl">
+              <div
+                className={cn(
+                  alignment,
+                  alignment === "text-center"
+                    ? "text-xl font-semibold tracking-tight sm:text-[1.75rem] sm:leading-snug"
+                    : cn(
+                        "text-lg",
+                        !readsBetterLeftAligned(activeCard.question) && "font-semibold"
+                      )
+                )}
+              >
                 <MarkdownContent content={revealed && isCloze ? backMainContent : frontContent} />
               </div>
 
@@ -774,7 +789,6 @@ export default function StudySession() {
                       // Leaves the field, so the card shortcuts work again
                       if (e.key === "Escape") (e.target as HTMLElement).blur();
                     }}
-                    helperText="Press Enter to check"
                     autoFocus
                     autoComplete="off"
                     slotProps={{ htmlInput: { className: "font-mono" } }}
@@ -783,49 +797,51 @@ export default function StudySession() {
               )}
 
               {/* Character diff for type-in cards after reveal */}
-              {activeCard.cardType === "type" && revealed && (() => {
-                const diff = diffTypedAnswer(typedAnswer, activeCard.answer);
-                return (
-                  <div className="mx-auto flex w-full max-w-lg flex-col gap-2 rounded-xl bg-muted p-4 text-center">
-                    <div className="text-sm font-medium">
-                      {diff.exactMatch ? (
-                        <span className="text-good">
-                          Exact match!
-                        </span>
-                      ) : diff.normalizedMatch ? (
-                        <span className="text-good">
-                          Match (case/spacing differs)
-                        </span>
-                      ) : (
-                        <span className="text-hard">
-                          Answer comparison
-                        </span>
-                      )}
+              {activeCard.cardType === "type" &&
+                revealed &&
+                (() => {
+                  const diff = diffTypedAnswer(typedAnswer, activeCard.answer);
+                  return (
+                    <div className="mx-auto flex w-full max-w-lg flex-col gap-2 rounded-xl bg-muted p-4 text-center">
+                      <div className="text-sm font-medium">
+                        {diff.exactMatch ? (
+                          <span className="text-good">Exact match!</span>
+                        ) : diff.normalizedMatch ? (
+                          <span className="text-good">Match (case/spacing differs)</span>
+                        ) : (
+                          <span className="text-hard">Answer comparison</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center font-mono text-base break-all">
+                        {diff.segments.map((seg, i) => (
+                          <span
+                            key={i}
+                            className={cn(
+                              seg.status === "equal" && "text-good",
+                              seg.status === "extra" &&
+                                "rounded bg-again/15 px-0.5 text-again line-through",
+                              seg.status === "missing" &&
+                                "rounded bg-hard/15 px-0.5 text-hard underline",
+                            )}
+                          >
+                            {seg.text}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center font-mono text-base break-all">
-                      {diff.segments.map((seg, i) => (
-                        <span
-                          key={i}
-                          className={cn(
-                            seg.status === "equal" && "text-good",
-                            seg.status === "extra" &&
-                              "rounded bg-again/15 px-0.5 text-again line-through",
-                            seg.status === "missing" &&
-                              "rounded bg-hard/15 px-0.5 text-hard underline"
-                          )}
-                        >
-                          {seg.text}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
 
               {revealed && !isCloze && (
                 <>
                   <Divider />
-                  <div className="text-center text-lg sm:text-xl">
+                  <div
+                    className={cn(
+                      alignment,
+                      "text-lg",
+                      alignment === "text-center" && "sm:text-xl",
+                    )}
+                  >
                     <MarkdownContent content={activeCard.answer} />
                   </div>
                 </>
@@ -834,7 +850,7 @@ export default function StudySession() {
               {revealed && isCloze && activeCard.answer.trim() && (
                 <>
                   <Divider />
-                  <div className="text-center text-sm text-muted-foreground">
+                  <div className={cn(alignment, "text-base text-muted-foreground")}>
                     <MarkdownContent content={activeCard.answer} />
                   </div>
                 </>
@@ -854,7 +870,7 @@ export default function StudySession() {
                 onClick={() => setRevealed(true)}
               >
                 Show answer
-                {showKeyboardHints && <Kbd className="ml-3">Space</Kbd>}
+                {showKeyboardHints && <Kbd className="ml-3 hidden sm:inline">Space</Kbd>}
               </Button>
             ) : (
               <div className="grid grid-cols-4 gap-2">
@@ -865,8 +881,8 @@ export default function StudySession() {
                     disabled={isRating}
                     onClick={() => void handleRate(rating)}
                     className={cn(
-                      "flex h-16 flex-col rounded-2xl font-medium transition-colors disabled:opacity-50",
-                      className
+                      "flex h-16 flex-col rounded-lg border font-medium transition-colors disabled:opacity-50",
+                      className,
                     )}
                   >
                     <span className="flex items-center gap-2">
@@ -880,6 +896,30 @@ export default function StudySession() {
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="-mt-2 flex shrink-0 justify-center gap-1">
+            {!isCramMode && (
+              <Button
+                size="small"
+                color="secondary"
+                startIcon={<UndoIcon />}
+                disabled={undoStack.length === 0}
+                onClick={() => void handleUndo()}
+                title="Undo last review (Ctrl+Z)"
+              >
+                Undo
+              </Button>
+            )}
+            <Button
+              size="small"
+              color="secondary"
+              startIcon={<EditIcon />}
+              onClick={() => openEditCard(activeCard.id)}
+              title="Edit card (E)"
+            >
+              Edit
+            </Button>
           </div>
         </>
       )}

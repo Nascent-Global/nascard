@@ -19,6 +19,11 @@ export default function DeckSettingsDialog() {
     () => (editingDeckId ? db.decks.get(editingDeckId) : undefined),
     [editingDeckId]
   );
+  const directory = useLiveQuery(
+    () =>
+      editingDeckId ? db.directories.where("deckId").equals(editingDeckId).first() : undefined,
+    [editingDeckId]
+  );
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -98,7 +103,6 @@ export default function DeckSettingsDialog() {
       open={Boolean(editingDeckId)}
       onClose={closeDeckSettings}
       title="Deck options"
-      description="Rename this deck, customize its daily study limits, or manage progress."
       onSubmit={handleSave}
       actions={
         <>
@@ -152,9 +156,19 @@ export default function DeckSettingsDialog() {
         <Button variant="outlined" onClick={() => void handleReset()}>
           Reset progress
         </Button>
-        <Button variant="outlined" color="error" onClick={() => void handleDelete()}>
+        <Button
+          variant="outlined"
+          color="error"
+          disabled={Boolean(directory)}
+          onClick={() => void handleDelete()}
+        >
           Delete deck
         </Button>
+        {directory && (
+          <p className="basis-full text-sm text-muted-foreground">
+            To delete this deck, first remove the directory &quot;{directory.name}&quot;.
+          </p>
+        )}
       </div>
     </AppDialog>
   );

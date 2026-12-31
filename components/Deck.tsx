@@ -8,8 +8,9 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import type { DeckCounts } from "@/lib/db/types";
+import { cn } from "@/lib/utils";
 
 interface DeckRowProps {
   id: string | null;
@@ -26,22 +27,40 @@ interface DeckRowProps {
   onCram: () => void;
 }
 
-function StudySummary({ counts }: { counts: DeckCounts }) {
-  if (counts.totalCount === 0) return <>No cards yet</>;
+const COUNT_COLUMNS = [
+  { key: "newCount", label: "New", className: "text-easy" },
+  { key: "learnCount", label: "Learning", className: "text-hard" },
+  { key: "dueCount", label: "Due", className: "text-again" },
+] as const;
 
-  const parts = [
-    { value: counts.newCount, label: "new", className: "text-easy" },
-    { value: counts.learnCount, label: "learning", className: "text-hard" },
-    { value: counts.dueCount, label: "due", className: "text-good" },
-  ].filter((p) => p.value > 0);
+/** Shared by the header and the rows, so the columns line up */
+const COUNT_CELL = "w-9 shrink-0 text-right sm:w-16";
+const TOTAL_CELL = "hidden w-16 shrink-0 text-right md:block";
 
-  if (parts.length === 0) return <>Done for today</>;
-
-  return parts.map((p) => (
-    <span key={p.label} className={`mr-3 font-medium tabular-nums ${p.className}`}>
-      {p.value} {p.label}
-    </span>
-  ));
+export function DeckListHeader() {
+  return (
+    <div
+      // Each row reads out its own labels
+      aria-hidden="true"
+      className="flex h-9 items-center gap-2 border-b border-border bg-muted pr-2 pl-4 text-xs font-medium text-muted-foreground"
+    >
+      <span className="flex-1">Deck</span>
+      {COUNT_COLUMNS.map((c) => (
+        <span key={c.key} className={COUNT_CELL}>
+          {c.key === "learnCount" ? (
+            <>
+              <span className="sm:hidden">Learn</span>
+              <span className="hidden sm:inline">{c.label}</span>
+            </>
+          ) : (
+            c.label
+          )}
+        </span>
+      ))}
+      <span className={TOTAL_CELL}>Cards</span>
+      <span className="w-9 shrink-0" />
+    </div>
+  );
 }
 
 export default function Deck({
@@ -67,92 +86,101 @@ export default function Deck({
   };
 
   const encodedId = id ? encodeURIComponent(id) : "";
-  const hasWork = counts.newCount + counts.learnCount + counts.dueCount > 0;
 
   return (
     <li
-      className="flex min-h-20 items-center gap-3 border-b border-border py-4 pr-3 pl-5 last:border-b-0"
-      style={depth > 0 ? { paddingLeft: `${1.25 + depth * 1.5}rem` } : undefined}
+      className={cn(
+        "relative flex min-h-13 items-center gap-2 border-b border-border py-1.5 pr-2 pl-4 text-sm last:border-b-0",
+        id && "transition-colors hover:bg-muted"
+      )}
+      style={depth > 0 ? { paddingLeft: `${1 + depth * 1.25}rem` } : undefined}
     >
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1">
-          {id ? (
-            <Link
-              href={`/study?deckId=${encodedId}`}
-              title={title}
-              className="truncate rounded-md text-base font-medium outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              {label}
-            </Link>
-          ) : (
-            <span className="truncate text-base font-medium">{label}</span>
-          )}
-          {hasChildren && (
-            <IconButton
-              size="small"
-              onClick={onToggleCollapse}
-              data-subdeck-toggle=""
-              aria-expanded={!isCollapsed}
-              aria-label={isCollapsed ? `Show subdecks of ${label}` : `Hide subdecks of ${label}`}
-            >
-              {isCollapsed ? (
-                <ChevronRightIcon fontSize="small" />
-              ) : (
-                <ExpandMoreIcon fontSize="small" />
-              )}
-            </IconButton>
-          )}
-        </div>
-        <div className="mt-0.5 text-sm text-muted-foreground">
-          <StudySummary counts={counts} />
-        </div>
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        {id ? (
+          // The ::after covers the whole row, so clicking anywhere on it opens the deck
+          <Link
+            href={`/study?deckId=${encodedId}`}
+            title={title}
+            className="truncate text-[0.9375rem] font-medium outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
+          >
+            {label}
+          </Link>
+        ) : (
+          <span className="truncate text-[0.9375rem] font-medium">{label}</span>
+        )}
+        {hasChildren && (
+          <IconButton
+            size="small"
+            className="z-10"
+            onClick={onToggleCollapse}
+            data-subdeck-toggle=""
+            aria-expanded={!isCollapsed}
+            aria-label={isCollapsed ? `Show subdecks of ${label}` : `Hide subdecks of ${label}`}
+          >
+            {isCollapsed ? <ChevronRightIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+          </IconButton>
+        )}
       </div>
 
-      {id && (
-        <div className="flex shrink-0 items-center gap-1">
-          {hasWork && (
-            <Button
-              variant="tonal"
-              component={Link}
-              href={`/study?deckId=${encodedId}`}
-              aria-label={`Study ${title}`}
+      {counts.totalCount === 0 && id ? (
+        <Button size="small" className="z-10" onClick={onAddCard} aria-label={`Add cards to ${title}`}>
+          Add cards
+        </Button>
+      ) : (
+        <>
+          {COUNT_COLUMNS.map((c) => (
+            <span
+              key={c.key}
+              className={cn(
+                COUNT_CELL,
+                "tabular-nums",
+                counts[c.key] > 0 ? `font-semibold ${c.className}` : "text-muted-foreground"
+              )}
             >
-              Study
-            </Button>
-          )}
-          {counts.totalCount === 0 && (
-            <Button variant="tonal" onClick={onAddCard} aria-label={`Add cards to ${title}`}>
-              Add cards
-            </Button>
-          )}
-          <IconButton
-            onClick={(e) => setAnchorEl(e.currentTarget)}
-            aria-haspopup="menu"
-            aria-expanded={anchorEl !== null}
-            aria-label={`More actions for ${title}`}
-          >
-            <MoreVertIcon />
-          </IconButton>
-          <Menu
-            anchorEl={anchorEl}
-            open={anchorEl !== null}
-            onClose={closeMenu}
-            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-            transformOrigin={{ vertical: "top", horizontal: "right" }}
-          >
-            <MenuItem onClick={() => select(onAddCard)}>Add card</MenuItem>
-            <MenuItem component={Link} href={`/browse?deckId=${encodedId}`} onClick={closeMenu}>
-              View cards
-            </MenuItem>
-            <MenuItem component={Link} href={`/quiz?deckId=${encodedId}`} onClick={closeMenu}>
-              Quiz
-            </MenuItem>
-            <MenuItem onClick={() => select(onCram)}>Custom study</MenuItem>
-            <MenuItem onClick={() => select(onShare)}>Share or export</MenuItem>
-            <MenuItem onClick={() => select(onSettings)}>Deck options</MenuItem>
-          </Menu>
-        </div>
+              {counts[c.key]}
+              <span className="sr-only"> {c.label}</span>
+            </span>
+          ))}
+          <span className={cn(TOTAL_CELL, "text-muted-foreground tabular-nums")}>
+            {counts.totalCount}
+            <span className="sr-only"> cards in total</span>
+          </span>
+        </>
       )}
+
+      <div className="relative z-10 w-9 shrink-0">
+        {id && (
+          <>
+            <IconButton
+              onClick={(e) => setAnchorEl(e.currentTarget)}
+              aria-haspopup="menu"
+              aria-expanded={anchorEl !== null}
+              aria-label={`More actions for ${title}`}
+              className="size-9"
+            >
+              <MoreHorizIcon fontSize="small" />
+            </IconButton>
+            <Menu
+              anchorEl={anchorEl}
+              open={anchorEl !== null}
+              onClose={closeMenu}
+              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+              transformOrigin={{ vertical: "top", horizontal: "right" }}
+            >
+              <MenuItem onClick={() => select(onAddCard)}>Add card</MenuItem>
+              <MenuItem component={Link} href={`/browse?deckId=${encodedId}`} onClick={closeMenu}>
+                View cards
+              </MenuItem>
+              <MenuItem component={Link} href={`/quiz?deckId=${encodedId}`} onClick={closeMenu}>
+                Quiz
+              </MenuItem>
+              <MenuItem onClick={() => select(onCram)}>Custom study</MenuItem>
+              <MenuItem onClick={() => select(onShare)}>Share or export</MenuItem>
+              <MenuItem onClick={() => select(onSettings)}>Deck options</MenuItem>
+            </Menu>
+          </>
+        )}
+      </div>
     </li>
   );
 }
