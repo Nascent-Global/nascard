@@ -6,7 +6,7 @@
     "predev": "bun scripts/copy-pdfjs.ts",
     "dev": "next dev --turbopack",
     "prebuild": "bun scripts/copy-pdfjs.ts",
-    "build": "next build",
+    "build": "next build && bun scripts/precache.ts",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
