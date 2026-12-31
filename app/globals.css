@@ -1,6 +1,13 @@
 /* Layer order must be declared first: MUI sits above Tailwind's reset and below its utilities */
 @layer theme, base, mui, components, utilities;
-@import "tailwindcss";
+/*
+ * Only the folders with class names. By default the whole project is watched, and the build then
+ * reads src-tauri/target as well, which takes many gigabytes of memory.
+ */
+@import "tailwindcss" source(none);
+@source "../app";
+@source "../components";
+@source "../lib";
 @import "katex/dist/katex.min.css";
 
 /* Follow the app theme (class set by MUI), not the system preference */
