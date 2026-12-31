@@ -552,10 +552,12 @@ export function computeStatistics(
 
   // Current streak
   let currentStreak = 0;
-  let cursor = countsByDay.has(todayStart) ? todayStart : todayStart - DAY_MS;
+  // Half a day back is always the day before, also when a clock change makes it 23 or 25 hours
+  const dayBefore = (dayStart: number) => getStudyDayStart(dayStart - DAY_MS / 2, rolloverHour);
+  let cursor = countsByDay.has(todayStart) ? todayStart : dayBefore(todayStart);
   while (countsByDay.has(cursor)) {
     currentStreak++;
-    cursor -= DAY_MS;
+    cursor = dayBefore(cursor);
   }
 
   // Longest streak

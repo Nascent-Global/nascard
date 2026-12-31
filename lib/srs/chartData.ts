@@ -1,4 +1,5 @@
-import type { DayBucket } from "./sm2";
+import type { ReviewLog } from "@/lib/db/types";
+import { getStudyDayStart, type DayBucket } from "./sm2";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -78,4 +79,25 @@ export function buildHeatmapWeeks(buckets: DayBucket[], now = Date.now()) {
     activeDays,
     summary: `${total} reviews on ${activeDays} of the last ${buckets.length} days. Busiest day: ${total > 0 ? max : 0} reviews.`,
   };
+}
+
+/** Reviews on each of the last `days` study days, oldest first */
+export function countReviewsByDay(
+  reviews: Array<Pick<ReviewLog, "reviewedAt">>,
+  days: number,
+  rolloverHour: number,
+  now = Date.now()
+): DayBucket[] {
+  const today = getStudyDayStart(now, rolloverHour);
+  const buckets = Array.from({ length: days }, (_, i) => {
+    const dayStart = today - (days - 1 - i) * DAY_MS;
+    return { label: "", dayStart, count: 0 };
+  });
+  for (const { reviewedAt } of reviews) {
+    // Rounding absorbs the hour that a clock change adds or removes
+    const age = Math.round((today - getStudyDayStart(reviewedAt, rolloverHour)) / DAY_MS);
+    const bucket = buckets[days - 1 - age];
+    if (bucket) bucket.count++;
+  }
+  return buckets;
 }

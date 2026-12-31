@@ -143,6 +143,22 @@ export const SavedCramPresetSchema = z.object({
   createdAt: z.number(),
 });
 
+const RelativePathSchema = z
+  .string()
+  .refine((path) => path === "" || path.split("/").every((p) => !["", ".", ".."].includes(p)));
+
+export const StudyDirectorySchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  name: z.string().min(1),
+  rootId: z.string().min(1),
+  path: RelativePathSchema,
+  deckId: z.string().optional(),
+  syllabusPath: RelativePathSchema.optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
 export const BackupMediaSchema = z.object({
   id: z.string().regex(/^[\w-]+$/),
   name: z.string().optional(),
@@ -159,6 +175,7 @@ export const BackupSchema = z.object({
   cards: z.array(CardRecordSchema),
   reviews: z.array(ReviewLogRecordSchema),
   savedPresets: z.array(SavedCramPresetSchema).optional(),
+  directories: z.array(StudyDirectorySchema).optional(),
   media: z.array(BackupMediaSchema).optional(),
 });
 

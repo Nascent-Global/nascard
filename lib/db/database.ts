@@ -4,18 +4,24 @@ import type {
   Card,
   CardType,
   Deck,
+  DeckFileState,
+  Deletion,
   MediaAsset,
   Profile,
   Rating,
   ReviewLog,
   SavedCramPreset,
   SharedDeckPayload,
+  StudyDirectory,
 } from "./types";
 import {
   createInitialCardFields,
+  DAY_MS,
+  getStudyDayStart,
   scheduleCardWithOptions,
   type ScheduleOptions,
 } from "@/lib/srs/sm2";
+import { getDeckLeafName, isDeckOrDescendantTitle } from "@/lib/srs/deckTree";
 
 export class NascardDB extends Dexie {
   profiles!: Table<Profile, string>;
@@ -24,6 +30,9 @@ export class NascardDB extends Dexie {
   reviews!: Table<ReviewLog, string>;
   media!: Table<MediaAsset, string>;
   savedPresets!: Table<SavedCramPreset, string>;
+  directories!: Table<StudyDirectory, string>;
+  deletions!: Table<Deletion, [string, string]>;
+  deckFiles!: Table<DeckFileState, string>;
 
   constructor() {
     super("nascard-db");
@@ -49,6 +58,14 @@ export class NascardDB extends Dexie {
       reviews: "id, profileId, deckId, cardId, reviewedAt, [profileId+reviewedAt], [deckId+reviewedAt]",
       media: "id, createdAt",
       savedPresets: "id, profileId, createdAt",
+    });
+    // Tables that are not listed stay as they are
+    this.version(4).stores({
+      directories: "id, profileId, deckId, createdAt",
+    });
+    this.version(5).stores({
+      deletions: "[deckId+id], deckId, id",
+      deckFiles: "id",
     });
   }
 }
@@ -204,19 +221,175 @@ export async function deleteProfile(id: string): Promise<void> {
   }
   await db.transaction(
     "rw",
-    db.profiles,
-    db.decks,
-    db.cards,
-    db.reviews,
-    db.savedPresets,
+    db.tables,
     async () => {
+      const deckIds = await db.decks.where("profileId").equals(id).primaryKeys();
+      const directoryIds = await db.directories.where("profileId").equals(id).primaryKeys();
+      await db.deletions.where("deckId").anyOf(deckIds).delete();
+      await db.deckFiles.bulkDelete(directoryIds);
       await db.reviews.where("profileId").equals(id).delete();
       await db.cards.where("profileId").equals(id).delete();
       await db.decks.where("profileId").equals(id).delete();
       await db.savedPresets.where("profileId").equals(id).delete();
+      await db.directories.where("profileId").equals(id).delete();
       await db.profiles.delete(id);
     }
   );
+}
+
+// ---------------------------------------------------------------------------
+// Directories
+// ---------------------------------------------------------------------------
+
+/**
+ * Adds folders as directories and returns the new ones. Folders that are already there are skipped.
+ * They get their deck from `syncDirectory`, because the folder may already hold one.
+ */
+export async function addDirectories(
+  profileId: string,
+  folders: Array<Pick<StudyDirectory, "name" | "rootId" | "path">>
+): Promise<StudyDirectory[]> {
+  return db.transaction("rw", db.directories, async () => {
+    const existing = await db.directories.toArray();
+    const known = new Set(existing.map((d) => `${d.rootId}/${d.path}`));
+    const elsewhere = folders.find(({ rootId, path }) =>
+      existing.some((d) => d.profileId !== profileId && d.rootId === rootId && d.path === path)
+    );
+    // Both profiles would write the same cards to the same file
+    if (elsewhere) throw new Error(`"${elsewhere.name}" is already used by another profile`);
+    const now = Date.now();
+    const added = folders
+      .filter(({ rootId, path }) => !known.has(`${rootId}/${path}`))
+      .map(({ name, rootId, path }, i) => ({
+        id: crypto.randomUUID(),
+        profileId,
+        name,
+        rootId,
+        path,
+        createdAt: now + i,
+        updatedAt: now,
+      }));
+    await db.directories.bulkAdd(added);
+    return added;
+  });
+}
+
+/** Setting `syllabusPath` to undefined removes the pin. */
+export async function updateDirectory(
+  id: string,
+  updates: Partial<Pick<StudyDirectory, "deckId" | "syllabusPath">>
+): Promise<void> {
+  await db.directories.update(id, { ...updates, updatedAt: Date.now() });
+}
+
+/** The deck is renamed as well, unless it was given a name of its own. */
+export async function renameDirectory(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("Name is required");
+  await db.transaction("rw", db.directories, db.decks, db.cards, db.deletions, async () => {
+    const directory = await db.directories.get(id);
+    if (!directory) throw new Error("Directory not found");
+    const deck = directory.deckId ? await db.decks.get(directory.deckId) : undefined;
+    if (deck && getDeckLeafName(deck.title) === toDeckName(directory.name)) {
+      const parent = deck.title.slice(0, -getDeckLeafName(deck.title).length);
+      const title = parent + toDeckName(trimmed);
+      if (title !== deck.title) await updateDeck(deck.id, { title });
+    }
+    await db.directories.update(id, { name: trimmed, updatedAt: Date.now() });
+  });
+}
+
+/** A folder name as one deck name: "::" would make subdecks */
+export function toDeckName(name: string): string {
+  return name.replace(/:{2,}/g, ":").trim() || "Untitled";
+}
+
+/** Returns the root when no directory uses it any more, so the native side can forget it. */
+export async function removeDirectory(id: string): Promise<string | null> {
+  return db.transaction("rw", db.directories, db.deckFiles, async () => {
+    const directory = await db.directories.get(id);
+    if (!directory) return null;
+    await db.directories.delete(id);
+    await db.deckFiles.delete(id);
+    const others = await db.directories.filter((d) => d.rootId === directory.rootId).count();
+    return others === 0 ? directory.rootId : null;
+  });
+}
+
+/**
+ * Points a directory at a folder that was picked again, after a move or a restore on another
+ * device. When the picked folder is the parent it came from, its siblings are fixed as well.
+ */
+export async function relocateDirectory(
+  id: string,
+  picked: { id: string; subfolders: string[] }
+): Promise<void> {
+  await db.transaction("rw", db.directories, db.deckFiles, async () => {
+    const directory = await db.directories.get(id);
+    if (!directory) throw new Error("Directory not found");
+    const updatedAt = Date.now();
+    // Whatever was known about the deck files belonged to the old place
+    await db.deckFiles.clear();
+    if (directory.path !== "" && picked.subfolders.includes(directory.path.split("/")[0])) {
+      await db.directories
+        .filter((d) => d.rootId === directory.rootId)
+        .modify({ rootId: picked.id, updatedAt });
+    } else {
+      await db.directories.update(id, { rootId: picked.id, path: "", updatedAt });
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Deletions
+// ---------------------------------------------------------------------------
+
+function deckAndAncestorIds(decks: Deck[], title: string): string[] {
+  return decks.filter((d) => isDeckOrDescendantTitle(title, d.title)).map((d) => d.id);
+}
+
+/**
+ * Records that these rows left their deck and every deck above it, except the ones they are
+ * still in: `targetDeckId` is where moved cards went.
+ */
+async function recordDeletions(
+  rows: Array<{ id: string; deckId: string }>,
+  deletedAt: number,
+  targetDeckId?: string
+): Promise<void> {
+  const deckIds = new Set(rows.map((row) => row.deckId));
+  if (targetDeckId) deckIds.add(targetDeckId);
+  const involved = (await db.decks.bulkGet([...deckIds])).filter((d) => d !== undefined);
+  const profileIds = [...new Set(involved.map((d) => d.profileId))];
+  const decks = await db.decks.where("profileId").anyOf(profileIds).toArray();
+
+  const scopes = new Map(
+    involved.map((deck) => {
+      const own = decks.filter((d) => d.profileId === deck.profileId);
+      return [deck.id, deckAndAncestorIds(own, deck.title)];
+    })
+  );
+  const kept = new Set(targetDeckId ? scopes.get(targetDeckId) : []);
+  await db.deletions.bulkPut(
+    rows.flatMap(({ id, deckId }) =>
+      (scopes.get(deckId) ?? [])
+        .filter((scope) => !kept.has(scope))
+        .map((scope) => ({ deckId: scope, id, deletedAt }))
+    )
+  );
+}
+
+/**
+ * Decks and cards that come back to a deck they had left must win over their own deletion,
+ * so they count as changed now.
+ */
+async function reviveDeleted(ids: string[], updatedAt: number): Promise<void> {
+  const gone = await db.deletions.where("id").anyOf(ids).toArray();
+  if (gone.length === 0) return;
+  const goneIds = [...new Set(gone.map((d) => d.id))];
+  await db.cards.where("id").anyOf(goneIds).modify({ updatedAt });
+  await db.decks.where("id").anyOf(goneIds).modify({ updatedAt });
+  await db.deletions.bulkDelete(gone.map((d): [string, string] => [d.deckId, d.id]));
 }
 
 // ---------------------------------------------------------------------------
@@ -259,6 +432,7 @@ export async function createDeck(params: {
   return deck;
 }
 
+/** A new title also moves the subdecks along. */
 export async function updateDeck(
   id: string,
   updates: {
@@ -268,33 +442,69 @@ export async function updateDeck(
     dailyReviewLimit?: number | undefined;
   }
 ): Promise<void> {
-  const existing = await db.decks.get(id);
-  if (!existing) throw new Error("Deck not found");
+  await db.transaction("rw", db.decks, db.cards, db.deletions, async () => {
+    const existing = await db.decks.get(id);
+    if (!existing) throw new Error("Deck not found");
+    const updatedAt = Date.now();
 
-  if (updates.title !== undefined) {
-    const trimmed = updates.title
-      .split("::")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join("::");
-    if (!trimmed) throw new Error("Deck title is required");
-    const dup = await db.decks
-      .where("profileId")
-      .equals(existing.profileId)
-      .filter((d) => d.id !== id && d.title.toLowerCase() === trimmed.toLowerCase())
-      .first();
-    if (dup) throw new Error(`A deck named "${trimmed}" already exists in this profile`);
-    updates.title = trimmed;
-  }
-
-  await db.decks.update(id, {
-    ...updates,
-    updatedAt: Date.now(),
+    if (updates.title !== undefined) {
+      const title = updates.title
+        .split("::")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join("::");
+      if (!title) throw new Error("Deck title is required");
+      if (title !== existing.title) await moveDeckTree(existing, title, updatedAt);
+      updates = { ...updates, title };
+    }
+    await db.decks.update(id, { ...updates, updatedAt });
   });
 }
 
+async function moveDeckTree(root: Deck, title: string, now: number): Promise<void> {
+  const before = await db.decks.where("profileId").equals(root.profileId).toArray();
+  const moved = new Map(
+    before
+      .filter((d) => isDeckOrDescendantTitle(d.title, root.title))
+      .map((d) => [d.id, { ...d, title: title + d.title.slice(root.title.length), updatedAt: now }])
+  );
+  const taken = new Set(before.filter((d) => !moved.has(d.id)).map((d) => d.title.toLowerCase()));
+  for (const deck of moved.values()) {
+    if (taken.has(deck.title.toLowerCase())) {
+      throw new Error(`A deck named "${deck.title}" already exists in this profile`);
+    }
+  }
+  const after = before.map((d) => moved.get(d.id) ?? d);
+  await db.decks.bulkPut([...moved.values()]);
+
+  // The whole tree may have left one deck and entered another
+  const oldParents = deckAndAncestorIds(before, root.title);
+  const newParents = deckAndAncestorIds(after, title);
+  const left = oldParents.filter((id) => !newParents.includes(id) && !moved.has(id));
+  const entered = newParents.some((id) => !oldParents.includes(id));
+  if (left.length === 0 && !entered) return;
+  const cardIds = await db.cards.where("deckId").anyOf([...moved.keys()]).primaryKeys();
+  const ids = [...moved.keys(), ...cardIds];
+  if (entered) await reviveDeleted(ids, now);
+  await db.deletions.bulkPut(
+    left.flatMap((deckId) => ids.map((id) => ({ deckId, id, deletedAt: now })))
+  );
+}
+
+/** Subdecks stay. The deck of a directory can only be deleted once the directory is removed. */
 export async function deleteDeck(id: string): Promise<void> {
-  await db.transaction("rw", db.decks, db.cards, db.reviews, async () => {
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.directories, db.deletions, async () => {
+    const directory = await db.directories.where("deckId").equals(id).first();
+    if (directory) {
+      throw new Error(`Remove the directory "${directory.name}" before deleting its deck`);
+    }
+    const cardIds = await db.cards.where("deckId").equals(id).primaryKeys();
+    await recordDeletions(
+      [id, ...cardIds].map((rowId) => ({ id: rowId, deckId: id })),
+      Date.now()
+    );
+    // Adding its folder again later must bring all cards back
+    await db.deletions.where("deckId").equals(id).delete();
     await db.reviews.where("deckId").equals(id).delete();
     await db.cards.where("deckId").equals(id).delete();
     await db.decks.delete(id);
@@ -303,8 +513,13 @@ export async function deleteDeck(id: string): Promise<void> {
 
 export async function resetDeckProgress(deckId: string): Promise<void> {
   const now = Date.now();
-  await db.transaction("rw", db.cards, db.reviews, async () => {
-    await db.reviews.where("deckId").equals(deckId).delete();
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
+    const reviewIds = await db.reviews.where("deckId").equals(deckId).primaryKeys();
+    await recordDeletions(
+      reviewIds.map((id) => ({ id, deckId })),
+      now
+    );
+    await db.reviews.bulkDelete(reviewIds);
     const cards = await db.cards.where("deckId").equals(deckId).toArray();
     const reset = cards.map((c) => ({
       ...c,
@@ -400,12 +615,17 @@ export async function updateCard(
   if (updates.tags !== undefined) {
     payload.tags = normalizeTags(updates.tags);
   }
-  await db.cards.update(id, payload);
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
+    if (updates.deckId !== undefined) await moveCards([id], updates.deckId);
+    await db.cards.update(id, payload);
+  });
 }
 
 export async function deleteCards(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  await db.transaction("rw", db.cards, db.reviews, async () => {
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
+    const cards = await db.cards.where("id").anyOf(ids).toArray();
+    await recordDeletions(cards, Date.now());
     await db.reviews.where("cardId").anyOf(ids).delete();
     await db.cards.bulkDelete(ids);
   });
@@ -413,10 +633,14 @@ export async function deleteCards(ids: string[]): Promise<void> {
 
 export async function moveCards(ids: string[], targetDeckId: string): Promise<void> {
   if (ids.length === 0) return;
-  const target = await db.decks.get(targetDeckId);
-  if (!target) throw new Error("Target deck not found");
-  const now = Date.now();
-  await db.transaction("rw", db.cards, db.reviews, async () => {
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
+    const target = await db.decks.get(targetDeckId);
+    if (!target) throw new Error("Target deck not found");
+    const now = Date.now();
+    const cards = await db.cards.where("id").anyOf(ids).toArray();
+    ids = cards.filter((c) => c.deckId !== targetDeckId).map((c) => c.id);
+    if (ids.length === 0) return;
+    await recordDeletions(cards, now, targetDeckId);
     await db.cards.where("id").anyOf(ids).modify({
       deckId: targetDeckId,
       profileId: target.profileId,
@@ -437,8 +661,10 @@ export async function setCardsSuspended(ids: string[], suspended: boolean): Prom
 export async function resetCardsProgress(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   const now = Date.now();
-  await db.transaction("rw", db.cards, db.reviews, async () => {
-    await db.reviews.where("cardId").anyOf(ids).delete();
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
+    const reviews = await db.reviews.where("cardId").anyOf(ids).toArray();
+    await recordDeletions(reviews, now);
+    await db.reviews.bulkDelete(reviews.map((r) => r.id));
     const cards = await db.cards.bulkGet(ids);
     const updated = cards
       .filter((c): c is Card => Boolean(c))
@@ -497,9 +723,47 @@ export async function recordReview(params: {
   };
 }
 
+/** Reviews from `since` on, read through the index so a long history stays cheap. */
+export function getReviewsSince(profileId: string, since: number): Promise<ReviewLog[]> {
+  return db.reviews
+    .where("[profileId+reviewedAt]")
+    .between([profileId, since], [profileId, Infinity])
+    .toArray();
+}
+
+/** Study days in a row up to today. Today only counts once something was reviewed. */
+export async function getStreak(profileId: string, rolloverHour: number): Promise<number> {
+  // Only looks whether a day has reviews, as reading all of them takes seconds
+  const hasReviews = async ([start, end]: [number, number]) =>
+    (await db.reviews
+      .where("[profileId+reviewedAt]")
+      .between([profileId, start], [profileId, end])
+      .first()) !== undefined;
+
+  let end = Infinity;
+  let start = getStudyDayStart(Date.now(), rolloverHour);
+  const previousDay = (): [number, number] => {
+    end = start;
+    start = getStudyDayStart(start - DAY_MS / 2, rolloverHour);
+    return [start, end];
+  };
+
+  let streak = (await hasReviews([start, end])) ? 1 : 0;
+  for (;;) {
+    const days = await Promise.all(Array.from({ length: 14 }, previousDay).map(hasReviews));
+    const gap = days.indexOf(false);
+    if (gap >= 0) return streak + gap;
+    streak += days.length;
+  }
+}
+
 export async function undoReview(previousCard: Card, reviewLogId: string): Promise<void> {
-  await db.transaction("rw", db.cards, db.reviews, async () => {
-    await db.cards.put(previousCard);
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
+    const now = Date.now();
+    const review = await db.reviews.get(reviewLogId);
+    if (review) await recordDeletions([review], now);
+    // A change of its own, or the undone answer would come back from a deck file
+    await db.cards.put({ ...previousCard, updatedAt: now });
     await db.reviews.delete(reviewLogId);
   });
 }
@@ -579,7 +843,7 @@ export async function importSharedDeckPayload(
 export async function resetAllData(): Promise<Profile> {
   await db.transaction(
     "rw",
-    [db.profiles, db.decks, db.cards, db.reviews, db.media, db.savedPresets],
+    db.tables,
     async () => {
       await db.reviews.clear();
       await db.cards.clear();
@@ -587,6 +851,9 @@ export async function resetAllData(): Promise<Profile> {
       await db.profiles.clear();
       await db.media.clear();
       await db.savedPresets.clear();
+      await db.directories.clear();
+      await db.deletions.clear();
+      await db.deckFiles.clear();
     }
   );
   return ensureDefaultProfile();
@@ -596,14 +863,15 @@ export async function exportDatabase(): Promise<{ payload: BackupPayload; media:
   // One transaction, so the backup is a consistent snapshot
   return db.transaction(
     "r",
-    [db.profiles, db.decks, db.cards, db.reviews, db.media, db.savedPresets],
+    db.tables,
     async () => {
-      const [profiles, decks, cards, reviews, savedPresets, media] = await Promise.all([
+      const [profiles, decks, cards, reviews, savedPresets, directories, media] = await Promise.all([
         db.profiles.toArray(),
         db.decks.toArray(),
         db.cards.toArray(),
         db.reviews.toArray(),
         db.savedPresets.toArray(),
+        db.directories.toArray(),
         db.media.toArray(),
       ]);
       const payload: BackupPayload = {
@@ -615,36 +883,147 @@ export async function exportDatabase(): Promise<{ payload: BackupPayload; media:
         cards,
         reviews,
         savedPresets,
+        directories,
       };
       return { payload, media };
     }
   );
 }
 
-/** `media` is null for old backups without images and audio. Stored files are then left alone. */
+/** Writes the rows that are missing here or newer than the copy here, and returns them. */
+async function putNewer<T extends { id: string; updatedAt: number }>(
+  table: Table<T, string>,
+  incoming: T[]
+): Promise<T[]> {
+  const existing = await table.bulkGet(incoming.map((row) => row.id));
+  const newer = incoming.filter((row, i) => {
+    const current = existing[i];
+    return !current || row.updatedAt > current.updatedAt;
+  });
+  await table.bulkPut(newer);
+  return newer;
+}
+
+/**
+ * Moving a card also moves its reviews, but reviews have no `updatedAt` of their own.
+ * So after a merge, they follow whichever copy of the card was kept.
+ */
+async function mergeReviews(incoming: ReviewLog[], restoredCards: Card[]): Promise<void> {
+  const existing = await db.reviews.bulkGet(incoming.map((r) => r.id));
+  await db.reviews.bulkPut(incoming.filter((_, i) => !existing[i]));
+
+  const cardIds = new Set([...incoming.map((r) => r.cardId), ...restoredCards.map((c) => c.id)]);
+  const cards = await db.cards.bulkGet([...cardIds]);
+  const cardById = new Map(cards.flatMap((c) => (c ? [[c.id, c] as const] : [])));
+  const reviews = await db.reviews.where("cardId").anyOf([...cardById.keys()]).toArray();
+  const moved = reviews.flatMap((r) => {
+    const card = cardById.get(r.cardId);
+    if (!card || (card.deckId === r.deckId && card.profileId === r.profileId)) return [];
+    return [{ ...r, deckId: card.deckId, profileId: card.profileId }];
+  });
+  await db.reviews.bulkPut(moved);
+}
+
+/**
+ * Replacing goes back in time, but the deck files in the directories still hold the newer cards.
+ * So the restored cards of directories count as changed now, and the others there as deleted.
+ */
+async function outrankDeckFiles(payload: BackupPayload, now: number): Promise<BackupPayload> {
+  const decksBefore = await db.decks.toArray();
+  const linked = new Set<string>();
+  for (const directory of [...(await db.directories.toArray()), ...(payload.directories ?? [])]) {
+    if (directory.deckId) linked.add(directory.deckId);
+  }
+  const deletions: Deletion[] = [];
+  const touched = new Set<string>();
+  const undone = new Set<string>();
+
+  for (const rootId of linked) {
+    const scopeOf = (decks: Deck[]) => {
+      const root = decks.find((d) => d.id === rootId);
+      if (!root) return new Set<string>();
+      const own = decks.filter((d) => d.profileId === root.profileId);
+      return new Set(
+        own.filter((d) => isDeckOrDescendantTitle(d.title, root.title)).map((d) => d.id)
+      );
+    };
+    const scopeAfter = scopeOf(payload.decks);
+    const after = new Set([
+      ...scopeAfter,
+      ...payload.cards.filter((c) => scopeAfter.has(c.deckId)).map((c) => c.id),
+      ...payload.reviews.filter((r) => scopeAfter.has(r.deckId)).map((r) => r.id),
+    ]);
+    const scopeBefore = [...scopeOf(decksBefore)];
+    const before = [
+      ...scopeBefore,
+      ...(await db.cards.where("deckId").anyOf(scopeBefore).primaryKeys()),
+      ...(await db.reviews.where("deckId").anyOf(scopeBefore).primaryKeys()),
+    ];
+    const known = await db.deletions.where("deckId").equals(rootId).toArray();
+    for (const { id } of known) undone.add(id);
+    for (const id of after) touched.add(id);
+    for (const id of new Set([...before, ...known.map((d) => d.id)])) {
+      // The deck itself is never deleted by its own file
+      if (!after.has(id) && id !== rootId) deletions.push({ deckId: rootId, id, deletedAt: now });
+    }
+  }
+
+  await db.deletions.clear();
+  await db.deletions.bulkPut(deletions);
+  const touch = <T extends { id: string; updatedAt: number }>(row: T) =>
+    touched.has(row.id) ? { ...row, updatedAt: now } : row;
+  return {
+    ...payload,
+    decks: payload.decks.map(touch),
+    cards: payload.cards.map(touch),
+    // Reviews have no time of change, so one that was undone comes back as a new one
+    reviews: payload.reviews.map((r) =>
+      touched.has(r.id) && undone.has(r.id) ? { ...r, id: crypto.randomUUID() } : r
+    ),
+  };
+}
+
+/**
+ * "merge" keeps the newer copy of every profile, deck and card, so an old backup cannot undo
+ * later progress. `media` is null for old backups without images and audio. Stored files are
+ * then left alone. Returns how many cards were written.
+ */
 export async function restoreDatabase(
   payload: BackupPayload,
   media: MediaAsset[] | null,
   mode: "replace" | "merge"
-): Promise<void> {
-  await db.transaction(
+): Promise<number> {
+  return db.transaction(
     "rw",
-    [db.profiles, db.decks, db.cards, db.reviews, db.media, db.savedPresets],
+    db.tables,
     async () => {
+      const now = Date.now();
+      await db.deckFiles.clear();
       if (mode === "replace") {
+        payload = await outrankDeckFiles(payload, now);
         await db.reviews.clear();
         await db.cards.clear();
         await db.decks.clear();
         await db.profiles.clear();
         await db.savedPresets.clear();
+        await db.directories.clear();
         if (media) await db.media.clear();
+      } else {
+        // Reviews that were undone or reset stay away
+        const gone = await db.deletions.bulkGet(payload.reviews.map((r) => [r.deckId, r.id]));
+        payload = { ...payload, reviews: payload.reviews.filter((_, i) => !gone[i]) };
       }
-      if (payload.profiles.length > 0) await db.profiles.bulkPut(payload.profiles);
-      if (payload.decks.length > 0) await db.decks.bulkPut(payload.decks);
-      if (payload.cards.length > 0) await db.cards.bulkPut(payload.cards);
-      if (payload.reviews.length > 0) await db.reviews.bulkPut(payload.reviews);
+      await putNewer(db.profiles, payload.profiles);
+      const restoredDecks = await putNewer(db.decks, payload.decks);
+      const restoredCards = await putNewer(db.cards, payload.cards);
+      if (mode === "merge") {
+        await reviveDeleted([...restoredDecks, ...restoredCards].map((row) => row.id), now);
+      }
+      await mergeReviews(payload.reviews, restoredCards);
       if (payload.savedPresets?.length) await db.savedPresets.bulkPut(payload.savedPresets);
+      if (payload.directories?.length) await putNewer(db.directories, payload.directories);
       if (media?.length) await db.media.bulkPut(media);
+      return restoredCards.length;
     }
   );
 }

@@ -127,6 +127,60 @@ export interface SavedCramPreset {
   createdAt: number;
 }
 
+/** A folder on this device, opened from inside the app. Only the installed app can read it. */
+export interface StudyDirectory {
+  id: string;
+  profileId: string;
+  name: string;
+  /** The picked folder, as known to the native side. Several directories can share one. */
+  rootId: string;
+  /** Folder inside the root, such as "GenAI", or "" for the root itself */
+  path: string;
+  /** The deck of this directory. Missing until the folder could be opened once. */
+  deckId?: string;
+  /** Pinned file, relative to this directory */
+  syllabusPath?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * Remembers that something left a deck, so the deck file of another device cannot bring it back.
+ * Only counts against copies that are not newer.
+ */
+export interface Deletion {
+  /** The deck it left. There is one record for every deck above it as well. */
+  deckId: string;
+  /** Id of the deck, card or review */
+  id: string;
+  deletedAt: number;
+}
+
+export type DeckFileProblem =
+  | "not_found"
+  | "read_only"
+  | "unreadable"
+  | "newer_version"
+  | "other_deck"
+  | "other_profile"
+  | "failed";
+
+/** What this device knows about the deck file of a directory. Not part of a backup. */
+export interface DeckFileState {
+  /** Id of the directory */
+  id: string;
+  /** Size and time of the file when it was last read or written */
+  stamp?: { size: number; modified: number | null };
+  hash?: string;
+  /** Images and audio inside the file */
+  mediaIds?: string[];
+  /** When the deck and the file were last the same */
+  savedAt?: number;
+  /** The images and audio were too large to include */
+  withoutMedia?: boolean;
+  problem?: DeckFileProblem;
+}
+
 export interface DeckCounts {
   newCount: number;
   learnCount: number;
@@ -144,6 +198,7 @@ export interface BackupPayload {
   cards: Card[];
   reviews: ReviewLog[];
   savedPresets?: SavedCramPreset[];
+  directories?: StudyDirectory[];
   /** Describes the files stored next to the data in the backup zip */
   media?: Array<Omit<MediaAsset, "data">>;
 }
