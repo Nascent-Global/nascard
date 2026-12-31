@@ -16,7 +16,8 @@ import ImportExportDialog from "@/components/ImportExportDialog";
 import PreferencesDialog from "@/components/PreferencesDialog";
 import AboutDialog from "@/components/AboutDialog";
 import Toaster from "@/components/Toaster";
-import "@fontsource-variable/roboto";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/newsreader";
 import "@fontsource-variable/roboto-mono";
 import "./globals.css";
 

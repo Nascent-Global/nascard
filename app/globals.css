@@ -11,7 +11,7 @@
  * Change colors there, never here.
  */
 @theme inline {
-  --font-sans: "Roboto Variable", Roboto, system-ui, sans-serif;
+  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
   --font-mono: "Roboto Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --color-background: var(--mui-palette-background-default);
