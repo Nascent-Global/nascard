@@ -28,3 +28,9 @@ tauri-plugin-android-fs = "=31.0.1"
 
 [dev-dependencies]
 tempfile = "3"
+
+# Slower to build, but smaller and faster to run
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
