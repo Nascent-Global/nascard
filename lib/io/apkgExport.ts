@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import type { Card, Deck } from "@/lib/db/types";
+import { loadSqlJs } from "./sqlJs";
 import { getMediaBlob } from "@/lib/db/database";
 import { collectReferencedMediaIds } from "@/lib/db/mediaGc";
 
@@ -161,13 +162,9 @@ function buildAnkiModels(nowSec: number) {
  */
 export async function exportDeckToApkg(
   decks: Deck[],
-  cards: Card[],
-  wasmLocateFile?: (filename: string) => string
+  cards: Card[]
 ): Promise<Blob> {
-  const initSqlJs = (await import("sql.js")).default;
-  const SQL = await initSqlJs({
-    locateFile: wasmLocateFile ?? ((filename: string) => `/${filename}`),
-  });
+  const SQL = await loadSqlJs();
 
   const sqliteDb = new SQL.Database();
   const zip = new JSZip();
@@ -466,15 +463,4 @@ export function formatApkgFilename(title: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
   return `${slug || "nascard-deck"}.apkg`;
-}
-
-export function downloadBlobFile(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }

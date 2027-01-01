@@ -150,3 +150,19 @@ export function flattenDeckTree(
   visit(roots);
   return out;
 }
+
+/**
+ * First deck, in display order, that still has cards to study. A parent covers its subdecks,
+ * so those are only considered when the parent itself has nothing left.
+ */
+export function findNextStudyDeck(
+  roots: DeckTreeNode[],
+  canStudy: (deck: Deck) => boolean
+): Deck | null {
+  for (const node of roots) {
+    if (node.deck && canStudy(node.deck)) return node.deck;
+    const inSubdecks = findNextStudyDeck(node.children, canStudy);
+    if (inSubdecks) return inSubdecks;
+  }
+  return null;
+}

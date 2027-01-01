@@ -1,30 +1,37 @@
 "use client";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import AppDialog from "./AppDialog";
+import { Kbd } from "./common";
 import { useAppStore } from "@/store/appStore";
 
 const SHORTCUTS = [
-  ["Ctrl+K", "Open Command Palette"],
+  ["?", "Show this list"],
+  ["Ctrl+K", "Search for any action or subject"],
+  ["Alt+1 / 2 / 3 / 4", "Go to Library / Browse / Stats / Quiz"],
+  ["N", "New subject"],
+  ["[", "Collapse or expand the sidebar"],
+  ["↑ / ↓", "Move between subjects, cards or quiz options"],
+  ["← / →", "Hide or show subdecks"],
   ["Space / Enter / Tap", "Reveal card answer during study"],
+  ["Space / Enter", "Go to the next quiz question"],
   ["1 / 2 / 3 / 4", "Rate Again / Hard / Good / Easy (or Quiz options)"],
+  ["↑ / ↓ / PgUp / PgDn", "Scroll a long card during study"],
+  ["Esc", "Leave study, quiz or a file, or close a dialog"],
+  ["+ / - / 0", "Zoom a PDF, or fit it to the window"],
   ["Swipe ← / → / ↑", "Rate Again / Good / Easy (mobile)"],
   ["V", "Read card aloud (offline TTS)"],
   ["Ctrl+Z", "Undo last review in study session"],
   ["E", "Edit current card in study session"],
   ["*", "Toggle star on current card"],
   ["S", "Suspend current card"],
-  ["j / k / Enter / /", "Navigate, edit, and search in Card Browser"],
+  ["j / k / Enter / /", "Move, edit and search in Browse"],
+  ["X / Delete", "Select or delete cards in Browse"],
   ["A", "Open Add Card dialog (outside inputs)"],
+  ["Arrows / Shift+Arrows", "Move or resize an image occlusion box"],
   ["Ctrl+Enter", "Save card in card editor"],
   ["Ctrl+Shift+P", "Switch profile"],
-  ["Ctrl+I", "Import CSV / TSV"],
-  ["Ctrl+E", "Export full JSON backup"],
+  ["Ctrl+I", "Import a file"],
+  ["Ctrl+E", "Back up now"],
   ["Ctrl+,", "Open Preferences"],
   ["Ctrl++ / - / 0", "Zoom In / Out / Reset"],
   ["Ctrl+Shift+F", "Toggle Full Screen"],
@@ -35,39 +42,24 @@ export default function AboutDialog() {
   const setOpen = useAppStore((s) => s.setAboutOpen);
 
   return (
-    <Dialog open={isOpen} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Nascard</DialogTitle>
-          <DialogDescription>
-            Offline-first spaced repetition flashcards powered by IndexedDB (Dexie), SM-2 scheduling, Markdown, and KaTeX.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold">Keyboard Shortcuts</h3>
-          <div className="max-h-72 overflow-y-auto rounded-md border border-border">
-            <table className="w-full text-xs">
-              <tbody>
-                {SHORTCUTS.map(([keys, desc]) => (
-                  <tr key={keys} className="border-b border-border last:border-0">
-                    <td className="w-36 whitespace-nowrap px-3 py-1.5 font-mono font-medium">
-                      <kbd className="rounded border border-border bg-muted px-1.5 py-0.5">
-                        {keys}
-                      </kbd>
-                    </td>
-                    <td className="px-3 py-1.5 text-muted-foreground">{desc}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <AppDialog
+      open={isOpen}
+      onClose={() => setOpen(false)}
+      title="Keyboard shortcuts"
+    >
+      <dl className="flex flex-col">
+        {SHORTCUTS.map(([keys, desc]) => (
+          <div
+            key={keys}
+            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border py-2 text-sm last:border-b-0"
+          >
+            <dt>
+              <Kbd>{keys}</Kbd>
+            </dt>
+            <dd className="text-muted-foreground">{desc}</dd>
           </div>
-          <p className="pt-1 text-xs text-muted-foreground">
-            All data stays locally in your browser&apos;s IndexedDB. Use{" "}
-            <strong>File → Create Backup (JSON)</strong> regularly to back up across devices.
-          </p>
-        </div>
-      </DialogContent>
-    </Dialog>
+        ))}
+      </dl>
+    </AppDialog>
   );
 }

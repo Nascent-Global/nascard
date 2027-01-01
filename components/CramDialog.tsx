@@ -2,29 +2,24 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
-import { BookmarkPlus, Zap } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { createCramPreset, db } from "@/lib/db/database";
+import Button from "@mui/material/Button";
+import TextField from "@mui/material/TextField";
+import BookmarkAddIcon from "@mui/icons-material/BookmarkAddOutlined";
+import AppDialog from "./AppDialog";
+import SelectField from "./SelectField";
+import { createCramPreset } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
+import { useProfileRows } from "./logic/useProfileRows";
+
+type CramFilter = "all" | "new" | "lapsed" | "starred";
+
+const FILTER_OPTIONS: Array<{ value: CramFilter; label: string }> = [
+  { value: "all", label: "All cards" },
+  { value: "lapsed", label: "Missed / lapsed" },
+  { value: "starred", label: "Starred only" },
+  { value: "new", label: "New cards only" },
+];
 
 export default function CramDialog() {
   const router = useRouter();
@@ -36,18 +31,14 @@ export default function CramDialog() {
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
 
-  const allTags = useLiveQuery(async () => {
-    if (!profile) return [];
-    const cards = await db.cards.where("profileId").equals(profile.id).toArray();
-    const set = new Set<string>();
-    for (const c of cards) {
-      for (const t of c.tags) set.add(t);
-    }
-    return Array.from(set).sort();
-  }, [profile]);
+  const cards = useProfileRows(profile?.id)?.cards;
+  const allTags = useMemo(
+    () => (isOpen ? Array.from(new Set(cards?.flatMap((c) => c.tags))).sort() : []),
+    [isOpen, cards]
+  );
 
   const [deckId, setDeckId] = useState("all");
-  const [filter, setFilter] = useState<"all" | "new" | "lapsed" | "starred">("all");
+  const [filter, setFilter] = useState<CramFilter>("all");
   const [tag, setTag] = useState("all");
   const [limit, setLimit] = useState("25");
   const [presetName, setPresetName] = useState("");
@@ -71,7 +62,7 @@ export default function CramDialog() {
       [
         deckId === "all"
           ? "All"
-          : decks.find((d) => d.id === deckId)?.title ?? "Deck",
+          : decks.find((d) => d.id === deckId)?.title ?? "Subject",
         filter !== "all" ? filter : null,
         tag !== "all" ? `#${tag}` : null,
       ]
@@ -87,7 +78,7 @@ export default function CramDialog() {
         tag,
         limit: Math.max(1, Math.min(500, Number(limit) || 25)),
       });
-      toast(`Saved filtered deck "${defaultLabel}"`, "success");
+      toast(`Saved custom study "${defaultLabel}"`, "success");
       setPresetName("");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to save preset", "error");
@@ -108,115 +99,73 @@ export default function CramDialog() {
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Zap className="size-4 text-amber-500" /> Custom Study / Cram
-          </DialogTitle>
-          <DialogDescription>
-            Practice cards outside your daily schedule without changing review intervals, or save as a filtered deck.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleStart} className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label>Deck (includes subdecks)</Label>
-            <Select value={deckId} onValueChange={setDeckId}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All decks in {profile?.name ?? "profile"}</SelectItem>
-                {decks.map((d) => (
-                  <SelectItem key={d.id} value={d.id}>
-                    {d.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label>Card filter</Label>
-              <Select
-                value={filter}
-                onValueChange={(v) => setFilter(v as typeof filter)}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All cards</SelectItem>
-                  <SelectItem value="lapsed">Missed / Lapsed</SelectItem>
-                  <SelectItem value="starred">Starred only</SelectItem>
-                  <SelectItem value="new">New cards only</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label>Tag</Label>
-              <Select value={tag} onValueChange={setTag}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Any tag</SelectItem>
-                  {tagsList.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      #{t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="cram-limit">Max cards</Label>
-            <Input
-              id="cram-limit"
-              type="number"
-              min={1}
-              max={500}
-              value={limit}
-              onChange={(e) => setLimit(e.target.value)}
-            />
-          </div>
-
-          <div className="flex items-end gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
-            <div className="flex flex-1 flex-col gap-1">
-              <Label htmlFor="cram-preset-name" className="text-xs">
-                Save to home screen (optional)
-              </Label>
-              <Input
-                id="cram-preset-name"
-                value={presetName}
-                onChange={(e) => setPresetName(e.target.value)}
-                placeholder="e.g. Exam Week: Lapsed"
-                className="h-8 bg-card"
-              />
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handleSavePreset()}
-            >
-              <BookmarkPlus className="size-3.5" /> Save
-            </Button>
-          </div>
-
-          <DialogFooter className="pt-2">
-            <Button type="button" variant="outline" onClick={closeDialog}>
-              Cancel
-            </Button>
-            <Button type="submit">Start Cram Session</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <AppDialog
+      open={isOpen}
+      onClose={closeDialog}
+      title="Custom study / cram"
+      onSubmit={handleStart}
+      actions={
+        <>
+          <Button onClick={closeDialog}>Cancel</Button>
+          <Button type="submit" variant="contained">
+            Start cram session
+          </Button>
+        </>
+      }
+    >
+      <SelectField
+        id="cram-deck"
+        label="Subject (includes its topics)"
+        value={deckId}
+        onChange={setDeckId}
+        options={[
+          { value: "all", label: `All subjects in ${profile?.name ?? "profile"}` },
+          ...decks.map((d) => ({ value: d.id, label: d.title })),
+        ]}
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <SelectField
+          id="cram-filter"
+          label="Card filter"
+          value={filter}
+          onChange={setFilter}
+          options={FILTER_OPTIONS}
+        />
+        <SelectField
+          id="cram-tag"
+          label="Tag"
+          value={tag}
+          onChange={setTag}
+          options={[
+            { value: "all", label: "Any tag" },
+            ...tagsList.map((t) => ({ value: t, label: `#${t}` })),
+          ]}
+        />
+      </div>
+      <TextField
+        id="cram-limit"
+        label="Max cards"
+        type="number"
+        value={limit}
+        onChange={(e) => setLimit(e.target.value)}
+        slotProps={{ htmlInput: { min: 1, max: 500 } }}
+      />
+      <div className="flex items-center gap-2 border-t border-border pt-4">
+        <TextField
+          id="cram-preset-name"
+          label="Save to home screen as (optional)"
+          value={presetName}
+          onChange={(e) => setPresetName(e.target.value)}
+        />
+        <Button
+          variant="tonal"
+          startIcon={<BookmarkAddIcon />}
+          className="shrink-0"
+          onClick={() => void handleSavePreset()}
+        >
+          Save
+        </Button>
+      </div>
+    </AppDialog>
   );
 }

@@ -3,28 +3,35 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import {
-  BarChart3,
-  Download,
-  HelpCircle,
-  Image as ImageIcon,
-  Layers,
-  Palette,
-  Play,
-  Plus,
-  Search,
-  Settings,
-  Upload,
-  User,
-  Zap,
-} from "lucide-react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import Dialog from "@mui/material/Dialog";
+import InputBase from "@mui/material/InputBase";
+import type { SvgIconComponent } from "@mui/icons-material";
+import AccountCircleIcon from "@mui/icons-material/AccountCircleOutlined";
+import AddIcon from "@mui/icons-material/Add";
+import BarChartIcon from "@mui/icons-material/BarChart";
+import BoltIcon from "@mui/icons-material/BoltOutlined";
+import DownloadIcon from "@mui/icons-material/DownloadOutlined";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
+import ImageIcon from "@mui/icons-material/ImageOutlined";
+import LibraryIcon from "@mui/icons-material/LibraryBooksOutlined";
+import PaletteIcon from "@mui/icons-material/PaletteOutlined";
+import PlayArrowIcon from "@mui/icons-material/PlayArrowOutlined";
+import QuizIcon from "@mui/icons-material/QuizOutlined";
+import SearchIcon from "@mui/icons-material/Search";
+import SettingsIcon from "@mui/icons-material/SettingsOutlined";
+import StyleIcon from "@mui/icons-material/StyleOutlined";
+import UploadIcon from "@mui/icons-material/FileUploadOutlined";
+import { Kbd } from "./common";
 import { db } from "@/lib/db/database";
+import { canUseDirectories } from "@/lib/library/client";
+import { subjectHref } from "@/lib/library/paths";
 import { useAppStore } from "@/store/appStore";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { useDeckStore } from "@/store/createDeckStore";
+import { startAddingDirectory } from "@/store/directoryStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
-import { triggerQuickJsonExport } from "./logic/handleKeyboard";
+import { useDirectories } from "./logic/useSubjects";
+import { createBackup } from "./logic/handleKeyboard";
 import { cn } from "@/lib/utils";
 
 interface CommandItem {
@@ -32,7 +39,7 @@ interface CommandItem {
   group: string;
   label: string;
   hint?: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: SvgIconComponent;
   onSelect: () => void;
 }
 
@@ -47,7 +54,7 @@ export default function CommandPalette() {
   const setPreferencesOpen = useAppStore((s) => s.setPreferencesOpen);
   const cycleTheme = useAppStore((s) => s.cycleTheme);
   const openProfileDialog = useProfileDialogStore((s) => s.openDialog);
-  const openCreateDeck = useDeckStore((s) => s.openDialog);
+  const createSubject = useDeckStore((s) => s.createSubject);
 
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
@@ -57,6 +64,7 @@ export default function CommandPalette() {
     [profile]
   );
   const presets = useMemo(() => rawPresets ?? [], [rawPresets]);
+  const directories = useDirectories();
 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -76,7 +84,7 @@ export default function CommandPalette() {
         group: "Actions",
         label: "Add Card",
         hint: "A",
-        icon: Plus,
+        icon: AddIcon,
         onSelect: () => {
           close();
           openAddCard();
@@ -96,27 +104,41 @@ export default function CommandPalette() {
         id: "act-quiz",
         group: "Actions",
         label: "Quiz Mode (Multiple Choice)",
-        icon: HelpCircle,
+        icon: QuizIcon,
         onSelect: () => {
           close();
           router.push("/quiz");
         },
       },
       {
-        id: "act-create-deck",
+        id: "act-create-subject",
         group: "Actions",
-        label: "Create Deck",
-        icon: Layers,
+        label: "Create Subject",
+        icon: LibraryIcon,
         onSelect: () => {
           close();
-          openCreateDeck();
+          createSubject();
         },
       },
+      ...(isOpen && canUseDirectories()
+        ? [
+            {
+              id: "act-add-folder",
+              group: "Actions",
+              label: "Add Subject From Folder",
+              icon: FolderIcon,
+              onSelect: () => {
+                close();
+                void startAddingDirectory();
+              },
+            },
+          ]
+        : []),
       {
         id: "act-cram",
         group: "Actions",
         label: "Custom Study / Cram",
-        icon: Zap,
+        icon: BoltIcon,
         onSelect: () => {
           close();
           openCramDialog();
@@ -125,29 +147,29 @@ export default function CommandPalette() {
       {
         id: "act-import",
         group: "Actions",
-        label: "Import File (JSON / .apkg / CSV)",
-        icon: Upload,
+        label: "Import File",
+        icon: UploadIcon,
         onSelect: () => {
           close();
-          openImportExport("apkg");
+          openImportExport("import");
         },
       },
       {
         id: "act-export",
         group: "Actions",
-        label: "Export Full JSON Backup",
+        label: "Back Up Now",
         hint: "Ctrl+E",
-        icon: Download,
+        icon: DownloadIcon,
         onSelect: () => {
           close();
-          void triggerQuickJsonExport();
+          void createBackup();
         },
       },
       {
         id: "act-theme",
         group: "Actions",
         label: "Cycle Theme (Light / Dark / System)",
-        icon: Palette,
+        icon: PaletteIcon,
         onSelect: () => {
           close();
           cycleTheme();
@@ -158,7 +180,7 @@ export default function CommandPalette() {
         group: "Actions",
         label: "Switch Profile",
         hint: "Ctrl+Shift+P",
-        icon: User,
+        icon: AccountCircleIcon,
         onSelect: () => {
           close();
           openProfileDialog();
@@ -169,17 +191,17 @@ export default function CommandPalette() {
         group: "Actions",
         label: "Open Preferences (FSRS / Limits / Leech)",
         hint: "Ctrl+,",
-        icon: Settings,
+        icon: SettingsIcon,
         onSelect: () => {
           close();
           setPreferencesOpen(true);
         },
       },
       {
-        id: "nav-decks",
+        id: "nav-library",
         group: "Navigate",
-        label: "Go to Decks",
-        icon: Layers,
+        label: "Go to Library",
+        icon: LibraryIcon,
         onSelect: () => {
           close();
           router.push("/");
@@ -189,7 +211,7 @@ export default function CommandPalette() {
         id: "nav-browse",
         group: "Navigate",
         label: "Go to Card Browser",
-        icon: Search,
+        icon: StyleIcon,
         onSelect: () => {
           close();
           router.push("/browse");
@@ -199,7 +221,7 @@ export default function CommandPalette() {
         id: "nav-stats",
         group: "Navigate",
         label: "Go to Statistics",
-        icon: BarChart3,
+        icon: BarChartIcon,
         onSelect: () => {
           close();
           router.push("/stats");
@@ -214,10 +236,10 @@ export default function CommandPalette() {
       if (preset.tag !== "all") params.set("tag", preset.tag);
       list.push({
         id: `preset-${preset.id}`,
-        group: "Saved Filtered Decks",
+        group: "Saved Custom Study",
         label: preset.name,
         hint: `${preset.limit} max`,
-        icon: Zap,
+        icon: BoltIcon,
         onSelect: () => {
           close();
           router.push(`/study?${params.toString()}`);
@@ -226,11 +248,24 @@ export default function CommandPalette() {
     }
 
     for (const deck of decks) {
+      const directory = directories?.find((d) => d.deckId === deck.id);
       list.push({
-        id: `deck-${deck.id}`,
-        group: "Study Deck",
+        id: `subject-${deck.id}`,
+        group: "Open",
         label: deck.title,
-        icon: Play,
+        icon: directory ? FolderIcon : LibraryIcon,
+        onSelect: () => {
+          close();
+          router.push(subjectHref(deck.id, Boolean(directory)));
+        },
+      });
+    }
+    for (const deck of decks) {
+      list.push({
+        id: `study-${deck.id}`,
+        group: "Study",
+        label: deck.title,
+        icon: PlayArrowIcon,
         onSelect: () => {
           close();
           router.push(`/study?deckId=${encodeURIComponent(deck.id)}`);
@@ -240,13 +275,15 @@ export default function CommandPalette() {
 
     return list;
   }, [
+    isOpen,
     decks,
+    directories,
     presets,
     router,
     setOpen,
     openAddCard,
     openOcclusionDialog,
-    openCreateDeck,
+    createSubject,
     openCramDialog,
     openImportExport,
     cycleTheme,
@@ -268,6 +305,13 @@ export default function CommandPalette() {
     setSelectedIndex(0);
   }, [query]);
 
+  const selectedId = filtered[selectedIndex]?.id;
+  useEffect(() => {
+    if (selectedId) {
+      document.getElementById(`command-${selectedId}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [selectedId]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -282,64 +326,73 @@ export default function CommandPalette() {
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={setOpen}>
-      <DialogContent className="overflow-hidden p-0 sm:max-w-lg" onKeyDown={handleKeyDown}>
-        <DialogTitle className="sr-only">Command Palette</DialogTitle>
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
-          <Search className="size-4 shrink-0 text-muted-foreground" />
-          <input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a command, deck, or saved preset…"
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-          <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-            Esc
-          </kbd>
-        </div>
+    <Dialog
+      open={isOpen}
+      onClose={() => setOpen(false)}
+      onKeyDown={handleKeyDown}
+      maxWidth="sm"
+      fullWidth
+      aria-label="Command palette"
+      className="[&_.MuiDialog-container]:items-start"
+    >
+      <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-3">
+        <SearchIcon className="text-muted-foreground" />
+        <InputBase
+          autoFocus
+          fullWidth
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search commands and subjects"
+          slotProps={{
+            input: {
+              role: "combobox",
+              "aria-label": "Search commands",
+              "aria-expanded": true,
+              "aria-controls": "command-list",
+              "aria-activedescendant": selectedId ? `command-${selectedId}` : undefined,
+            },
+          }}
+        />
+        <Kbd>Esc</Kbd>
+      </div>
 
-        <div className="max-h-80 overflow-y-auto p-1.5">
-          {filtered.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              No matching commands or decks.
-            </p>
-          ) : (
-            filtered.map((item, idx) => {
-              const Icon = item.icon;
-              const prevGroup = idx > 0 ? filtered[idx - 1].group : null;
-              return (
-                <div key={item.id}>
-                  {item.group !== prevGroup && (
-                    <div className="px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      {item.group}
-                    </div>
+      <div id="command-list" role="listbox" aria-label="Commands" className="max-h-96 overflow-y-auto p-2">
+        {filtered.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No matching commands or decks.
+          </p>
+        ) : (
+          filtered.map((item, idx) => {
+            const Icon = item.icon;
+            const prevGroup = idx > 0 ? filtered[idx - 1].group : null;
+            return (
+              <div key={item.id} role="presentation">
+                {item.group !== prevGroup && (
+                  <div role="presentation" className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground">
+                    {item.group}
+                  </div>
+                )}
+                {/* Focus stays in the search field; arrow keys move the selection */}
+                <div
+                  id={`command-${item.id}`}
+                  role="option"
+                  aria-selected={idx === selectedIndex}
+                  onMouseMove={() => setSelectedIndex(idx)}
+                  onClick={item.onSelect}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm",
+                    idx === selectedIndex && "bg-accent"
                   )}
-                  <button
-                    type="button"
-                    onMouseEnter={() => setSelectedIndex(idx)}
-                    onClick={item.onSelect}
-                    className={cn(
-                      "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm cursor-pointer transition-colors",
-                      idx === selectedIndex
-                        ? "bg-accent text-foreground font-medium"
-                        : "text-foreground/90 hover:bg-accent/60"
-                    )}
-                  >
-                    <Icon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {item.hint && (
-                      <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                        {item.hint}
-                      </kbd>
-                    )}
-                  </button>
+                >
+                  <Icon fontSize="small" className="text-muted-foreground" />
+                  <span className="flex-1 truncate">{item.label}</span>
+                  {item.hint && <span className="text-xs text-muted-foreground">{item.hint}</span>}
                 </div>
-              );
-            })
-          )}
-        </div>
-      </DialogContent>
+              </div>
+            );
+          })
+        )}
+      </div>
     </Dialog>
   );
 }

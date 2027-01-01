@@ -1,51 +1,35 @@
 "use client";
 
-import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import Alert from "@mui/material/Alert";
 import { useAppStore } from "@/store/appStore";
-import { cn } from "@/lib/utils";
+
+const ICON_CLASS = {
+  success: "[&_.MuiAlert-icon]:text-good",
+  error: "[&_.MuiAlert-icon]:text-again",
+  info: "[&_.MuiAlert-icon]:text-easy",
+};
 
 export default function Toaster() {
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
 
-  if (toasts.length === 0) return null;
-
+  // The live region stays mounted so screen readers announce the first message too
   return (
     <div
-      className="fixed right-4 bottom-4 z-[100] flex max-w-sm flex-col gap-2"
+      className="pointer-events-none fixed inset-x-4 bottom-24 z-[1500] flex flex-col items-center gap-2 sm:bottom-6"
       aria-live="polite"
     >
       {toasts.map((t) => (
-        <div
+        <Alert
           key={t.id}
-          className={cn(
-            "flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm shadow-lg backdrop-blur-sm transition-all",
-            t.variant === "success" &&
-              "border-emerald-500/30 bg-card text-card-foreground",
-            t.variant === "error" &&
-              "border-destructive/40 bg-card text-destructive",
-            t.variant === "info" && "border-border bg-card text-card-foreground"
-          )}
+          role="presentation"
+          severity={t.variant}
+          onClose={() => dismissToast(t.id)}
+          elevation={4}
+          className={`pointer-events-auto w-full max-w-md bg-accent text-foreground ${ICON_CLASS[t.variant]}`}
         >
-          {t.variant === "success" && (
-            <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
-          )}
-          {t.variant === "error" && (
-            <AlertCircle className="size-4 shrink-0 text-destructive" />
-          )}
-          {t.variant === "info" && (
-            <Info className="size-4 shrink-0 text-blue-500" />
-          )}
-          <span className="flex-1">{t.message}</span>
-          <button
-            type="button"
-            onClick={() => dismissToast(t.id)}
-            className="text-muted-foreground hover:text-foreground cursor-pointer"
-            aria-label="Dismiss notification"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
+          {t.message}
+        </Alert>
       ))}
     </div>
   );

@@ -41,7 +41,7 @@ export const ProfileInputSchema = z.object({
 });
 
 export const DeckInputSchema = z.object({
-  title: z.string().trim().min(1, "Deck title is required").max(120),
+  title: z.string().trim().min(1, "Name is required").max(120),
   description: z.string().trim().max(500).default(""),
   dailyNewLimit: z.number().int().min(0).max(9999).optional(),
   dailyReviewLimit: z.number().int().min(0).max(9999).optional(),
@@ -49,7 +49,7 @@ export const DeckInputSchema = z.object({
 });
 
 export const CardInputSchema = z.object({
-  deckId: z.string().min(1, "Please select a deck"),
+  deckId: z.string().min(1, "Please select a subject"),
   profileId: z.string().min(1),
   question: z.string().trim().min(1, "Front content is required"),
   answer: z.string().trim().default(""),
@@ -132,6 +132,40 @@ export const ReviewLogRecordSchema = z.object({
   reviewedAt: z.number(),
 });
 
+export const SavedCramPresetSchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  name: z.string(),
+  deckId: z.string().min(1),
+  filter: z.enum(["all", "new", "lapsed", "starred"]),
+  tag: z.string(),
+  limit: z.number().int().min(1),
+  createdAt: z.number(),
+});
+
+const RelativePathSchema = z
+  .string()
+  .refine((path) => path === "" || path.split("/").every((p) => !["", ".", ".."].includes(p)));
+
+export const StudyDirectorySchema = z.object({
+  id: z.string().min(1),
+  profileId: z.string().min(1),
+  name: z.string().min(1),
+  rootId: z.string().min(1),
+  path: RelativePathSchema,
+  deckId: z.string().optional(),
+  syllabusPath: RelativePathSchema.optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export const BackupMediaSchema = z.object({
+  id: z.string().regex(/^[\w-]+$/),
+  name: z.string().optional(),
+  mimeType: z.string(),
+  createdAt: z.number(),
+});
+
 export const BackupSchema = z.object({
   version: z.literal(1),
   app: z.literal("nascard"),
@@ -140,6 +174,9 @@ export const BackupSchema = z.object({
   decks: z.array(DeckRecordSchema),
   cards: z.array(CardRecordSchema),
   reviews: z.array(ReviewLogRecordSchema),
+  savedPresets: z.array(SavedCramPresetSchema).optional(),
+  directories: z.array(StudyDirectorySchema).optional(),
+  media: z.array(BackupMediaSchema).optional(),
 });
 
 export const SharedDeckCardSchema = z.object({

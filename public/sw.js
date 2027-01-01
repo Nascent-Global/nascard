@@ -1,11 +1,30 @@
-const CACHE_NAME = "nascard-offline-v1";
-const PRECACHE_URLS = ["/", "/browse", "/stats", "/study", "/import", "/manifest.json", "/icon.svg"];
+// The build fills this in: see scripts/precache.ts
+const BUILD = { version: "dev", pages: [], assets: [] };
+const CACHE_NAME = `nascard-offline-${BUILD.version}`;
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+/** Names of pages and assets never depend on the query, such as /study?deckId=… */
+const MATCH = { ignoreSearch: true };
+
+async function precache() {
+  const cache = await caches.open(CACHE_NAME);
+  // All or nothing: if a file is missing, the browser keeps the old version and tries again later
+  await cache.addAll(BUILD.assets.map((url) => new Request(url, { cache: "no-cache" })));
+  // Pages are optional, because not every host serves /browse for browse.html
+  await Promise.allSettled(
+    BUILD.pages.map(async (url) =>
+      savePage(cache, url, await fetch(new Request(url, { cache: "no-cache" })))
+    )
   );
-  self.skipWaiting();
+}
+
+/** Browsers refuse a redirected response for a page load, so never keep one. */
+async function savePage(cache, url, res) {
+  if (res.ok && !res.redirected) await cache.put(url, res);
+}
+
+// No skipWaiting: an open tab still needs the files of its own version
+self.addEventListener("install", (event) => {
+  event.waitUntil(precache());
 });
 
 self.addEventListener("activate", (event) => {
@@ -15,8 +34,8 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
       )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -26,32 +45,37 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for navigations/pages with cache fallback when offline
+  // Pages: network first, with the saved copy when offline
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
         .then((res) => {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => savePage(cache, url.pathname, copy))
+          );
           return res;
         })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match("/")))
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          return (
+            (await cache.match(url.pathname, MATCH)) ??
+            (await cache.match("/", MATCH)) ??
+            Response.error()
+          );
+        })
     );
     return;
   }
 
-  // Cache-first for static assets (_next/static, WASM, icons)
+  // Everything else: saved copy first
   event.respondWith(
-    caches.match(req).then(
-      (cached) =>
-        cached ||
-        fetch(req).then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-    )
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(req, MATCH);
+      if (cached) return cached;
+      const res = await fetch(req);
+      if (res.ok) event.waitUntil(cache.put(req, res.clone()));
+      return res;
+    })
   );
 });

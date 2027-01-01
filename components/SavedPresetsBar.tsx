@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Trash2, Zap } from "lucide-react";
+import Chip from "@mui/material/Chip";
+import Typography from "@mui/material/Typography";
+import BoltIcon from "@mui/icons-material/BoltOutlined";
 import { db, deleteCramPreset } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
@@ -23,10 +25,10 @@ export default function SavedPresetsBar() {
   if (presets.length === 0) return null;
 
   return (
-    <div className="mt-5 flex flex-col gap-2">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Saved Filtered Decks
-      </div>
+    <section className="flex flex-col gap-3">
+      <Typography variant="h3" component="h2">
+        Saved custom study
+      </Typography>
       <div className="flex flex-wrap gap-2">
         {presets.map((preset) => {
           const params = new URLSearchParams({ mode: "cram", limit: String(preset.limit) });
@@ -35,34 +37,25 @@ export default function SavedPresetsBar() {
           if (preset.tag !== "all") params.set("tag", preset.tag);
 
           return (
-            <div
+            // The link sits inside the label: a chip that is itself a link cannot hold a delete button
+            <Chip
               key={preset.id}
-              className="group inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-xs hover:bg-accent transition-colors"
-            >
-              <Link
-                href={`/study?${params.toString()}`}
-                className="inline-flex items-center gap-1.5 font-medium text-foreground"
-              >
-                <Zap className="size-3.5 text-amber-500" />
-                <span>{preset.name}</span>
-                <span className="text-muted-foreground tabular-nums">({preset.limit})</span>
-              </Link>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteCramPreset(preset.id);
-                  toast(`Removed preset "${preset.name}"`, "info");
-                }}
-                title="Remove saved preset"
-                aria-label={`Remove preset ${preset.name}`}
-                className="ml-0.5 rounded p-0.5 text-muted-foreground/60 hover:bg-destructive/15 hover:text-destructive cursor-pointer"
-              >
-                <Trash2 className="size-3" />
-              </button>
-            </div>
+              variant="outlined"
+              icon={<BoltIcon />}
+              label={
+                <Link href={`/study?${params.toString()}`} className="hover:underline">
+                  {preset.name} ({preset.limit})
+                </Link>
+              }
+              onDelete={async () => {
+                await deleteCramPreset(preset.id);
+                toast(`Removed preset "${preset.name}"`, "info");
+              }}
+              slotProps={{ root: { "aria-label": `Saved preset ${preset.name}` } }}
+            />
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

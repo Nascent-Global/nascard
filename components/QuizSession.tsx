@@ -1,41 +1,58 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowLeft, CheckCircle2, RotateCcw, Volume2, XCircle } from "lucide-react";
-import { Button } from "./ui/button";
+import { useRouter, useSearchParams } from "next/navigation";
+import Button from "@mui/material/Button";
+import ButtonBase from "@mui/material/ButtonBase";
+import IconButton from "@mui/material/IconButton";
+import LinearProgress from "@mui/material/LinearProgress";
+import Paper from "@mui/material/Paper";
+import Typography from "@mui/material/Typography";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import CancelIcon from "@mui/icons-material/CancelOutlined";
+import CheckCircleIcon from "@mui/icons-material/CheckCircleOutlined";
+import ReplayIcon from "@mui/icons-material/Replay";
+import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
+import { Kbd, PageMessage } from "./common";
+import { SessionSkeleton } from "./skeletons";
 import MarkdownContent from "./MarkdownContent";
-import { db } from "@/lib/db/database";
 import { buildQuizQuestions, type QuizQuestion } from "@/lib/srs/quiz";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { isTtsSupported, speakText, stopSpeaking } from "@/lib/media/tts";
 import { useActiveProfile } from "./logic/useActiveProfile";
-import { isTypingTarget } from "./logic/handleKeyboard";
+import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
+import { useProfileRows } from "./logic/useProfileRows";
+import { useSessionExit } from "./logic/useSessionExit";
+import { useFocusRecovery } from "./logic/useFocusRecovery";
+import { useAppStore } from "@/store/appStore";
 import { cn } from "@/lib/utils";
 
 export default function QuizSession() {
+  const router = useRouter();
+  const exit = useSessionExit();
   const searchParams = useSearchParams();
+  const quizRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
+  /** The question takes the focus first: on an option, a second Space or Enter would answer it */
+  const promptRef = useRef<HTMLDivElement>(null);
+  /** "Next question", then the main action of the results */
+  const mainActionRef = useRef<HTMLButtonElement>(null);
   const deckId = searchParams.get("deckId");
   const limitParam = Math.max(1, Math.min(100, Number(searchParams.get("limit") ?? 15) || 15));
   const profile = useActiveProfile();
+  const showKeyboardHints = useAppStore((s) => s.showKeyboardHints);
 
-  const data = useLiveQuery(async () => {
-    if (!profile) return null;
-    const allDecks = await db.decks.where("profileId").equals(profile.id).toArray();
-    const rootDeck = deckId ? allDecks.find((d) => d.id === deckId) : undefined;
+  const rows = useProfileRows(profile?.id);
+  const data = useMemo(() => {
+    if (!rows) return undefined;
+    const rootDeck = deckId ? rows.decks.find((d) => d.id === deckId) : undefined;
     if (deckId && !rootDeck) return { deck: undefined, cards: [] };
-
-    const scopeIds = new Set(
-      rootDeck ? getDeckAndDescendantIds(allDecks, rootDeck.id) : allDecks.map((d) => d.id)
+    const scope = new Set(
+      rootDeck ? getDeckAndDescendantIds(rows.decks, rootDeck.id) : rows.decks.map((d) => d.id)
     );
-    const allCards = await db.cards.where("profileId").equals(profile.id).toArray();
-    return {
-      deck: rootDeck,
-      cards: allCards.filter((c) => scopeIds.has(c.deckId)),
-    };
-  }, [deckId, profile]);
+    return { deck: rootDeck, cards: rows.cards.filter((c) => scope.has(c.deckId)) };
+  }, [deckId, rows]);
 
   const [questions, setQuestions] = useState<QuizQuestion[] | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -93,10 +110,37 @@ export default function QuizSession() {
     setFinished(false);
   };
 
+  useFocusRecovery(
+    quizRef,
+    selectedIdx === null && !finished ? promptRef : mainActionRef,
+    `${currentQ ? currentIdx : "loading"}-${selectedIdx !== null}-${finished}`
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target) || finished || !currentQ) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === "Escape" && !e.repeat && !document.fullscreenElement) {
+        e.preventDefault();
+        router.push(exit.href);
+        return;
+      }
+      if (finished || !currentQ) return;
+
+      if (e.repeat && (e.key === "Enter" || e.code === "Space")) {
+        // Holding the key must not run through the questions
+        e.preventDefault();
+        return;
+      }
+
+      if (selectedIdx === null && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const options = Array.from(optionsRef.current?.querySelectorAll("button") ?? []);
+        const current = options.findIndex((option) => option === document.activeElement);
+        const next = current + (e.key === "ArrowDown" ? 1 : -1);
+        e.preventDefault();
+        options[Math.max(0, Math.min(options.length - 1, next))]?.focus();
+        return;
+      }
 
       if (selectedIdx === null && ["1", "2", "3", "4"].includes(e.key)) {
         const idx = Number(e.key) - 1;
@@ -104,7 +148,7 @@ export default function QuizSession() {
           e.preventDefault();
           handleSelect(idx);
         }
-      } else if (selectedIdx !== null && (e.key === "Enter" || e.code === "Space")) {
+      } else if (selectedIdx !== null && (e.key === "Enter" || e.code === "Space") && !isActivatable(e.target)) {
         e.preventDefault();
         handleNext();
       } else if (e.key.toLowerCase() === "v" && isTtsSupported()) {
@@ -114,7 +158,7 @@ export default function QuizSession() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finished, currentQ, selectedIdx, handleSelect, handleNext]);
+  }, [finished, currentQ, selectedIdx, handleSelect, handleNext, router, exit.href]);
 
   const progressPct = useMemo(() => {
     if (!questions || questions.length === 0) return 0;
@@ -122,135 +166,154 @@ export default function QuizSession() {
   }, [questions, currentIdx, selectedIdx]);
 
   if (!data || questions === null) {
-    return (
-      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Preparing quiz…
-      </div>
-    );
+    return <SessionSkeleton />;
   }
 
   if (questions.length === 0) {
     return (
-      <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">
-        <h1 className="text-lg font-semibold">Not enough cards for a quiz</h1>
-        <p className="text-sm text-muted-foreground">
-          Quiz mode uses Basic and Type-in cards with both Front and Back populated. Add a couple of cards first.
-        </p>
-        <Button asChild>
-          <Link href="/">Back to Decks</Link>
-        </Button>
-      </div>
+      <PageMessage
+        title="Not enough cards for a quiz"
+        action={
+          <Button variant="contained" component={Link} href={exit.href}>
+            {exit.label}
+          </Button>
+        }
+      >
+        Add a few cards with a front and a back first.
+      </PageMessage>
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-5">
+    <div
+      ref={quizRef}
+      className="mx-auto flex w-full max-w-[53rem] flex-1 flex-col gap-4 px-4 py-4 sm:px-6 sm:py-6"
+    >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="sm" asChild className="px-2">
-            <Link href="/">
-              <ArrowLeft className="size-4" />
-            </Link>
-          </Button>
-          <h1 className="truncate text-base font-semibold sm:text-lg">
-            Quiz: {data.deck?.title ?? "All Decks"}
-          </h1>
+        <div className="flex min-w-0 items-center gap-1">
+          <IconButton component={Link} href={exit.href} aria-label={exit.label} edge="start">
+            <ArrowBackIcon />
+          </IconButton>
+          <Typography variant="h2" component="h1" noWrap>
+            Quiz: {data.deck?.title ?? "All subjects"}
+          </Typography>
         </div>
         {!finished && (
-          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+          <span className="shrink-0 text-sm font-medium text-muted-foreground tabular-nums">
             {currentIdx + 1} / {questions.length}
           </span>
         )}
       </div>
 
-      {/* Progress bar */}
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full bg-primary transition-all"
-          style={{ width: `${finished ? 100 : progressPct}%` }}
-        />
-      </div>
+      <LinearProgress
+        variant="determinate"
+        value={finished ? 100 : progressPct}
+        aria-label="Quiz progress"
+      />
 
       {finished ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl border border-border bg-card p-8 text-center shadow-xs">
-          <div className="text-4xl font-extrabold tabular-nums">
+        <Paper
+          variant="outlined"
+          className="flex flex-1 flex-col items-center justify-center gap-5 p-8 text-center"
+        >
+          <div className="text-5xl font-semibold tabular-nums">
             {Math.round((correctCount / questions.length) * 100)}%
           </div>
-          <div className="text-sm text-muted-foreground">
-            You answered <strong>{correctCount}</strong> of <strong>{questions.length}</strong> correctly.
-          </div>
+          <Typography variant="body2" color="textSecondary">
+            You answered <strong>{correctCount}</strong> of <strong>{questions.length}</strong>{" "}
+            correctly.
+          </Typography>
           <div className="flex flex-wrap justify-center gap-2">
             {missedCards.length > 0 && (
-              <Button onClick={() => handleRestart(true)}>
-                <RotateCcw className="size-4" /> Retry Missed ({missedCards.length})
+              <Button
+                ref={mainActionRef}
+                variant="contained"
+                startIcon={<ReplayIcon />}
+                onClick={() => handleRestart(true)}
+              >
+                Retry missed ({missedCards.length})
               </Button>
             )}
-            <Button variant="outline" onClick={() => handleRestart(false)}>
-              New Quiz
+            <Button
+              ref={missedCards.length > 0 ? undefined : mainActionRef}
+              variant="tonal"
+              onClick={() => handleRestart(false)}
+            >
+              New quiz
             </Button>
-            <Button variant="secondary" asChild>
-              <Link href="/">Back to Decks</Link>
+            <Button component={Link} href={exit.href}>
+              {exit.label}
             </Button>
           </div>
-        </div>
+        </Paper>
       ) : (
         currentQ && (
           <div className="flex flex-1 flex-col gap-4">
-            <div className="relative rounded-2xl border border-border bg-card px-6 py-8 text-center shadow-sm">
+            <Paper
+              ref={promptRef}
+              variant="outlined"
+              tabIndex={-1}
+              className="relative px-12 py-10 text-center outline-none"
+            >
               {isTtsSupported() && (
-                <button
-                  type="button"
+                <IconButton
                   onClick={() => speakText(currentQ.prompt)}
                   title="Read aloud (V)"
-                  className="absolute right-3 top-3 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                  aria-label="Read aloud"
+                  className="absolute top-2 right-2"
                 >
-                  <Volume2 className="size-4" />
-                </button>
+                  <VolumeUpIcon />
+                </IconButton>
               )}
-              <div className="text-lg sm:text-xl">
+              <div className="text-lg font-semibold sm:text-2xl">
                 <MarkdownContent content={currentQ.prompt} />
               </div>
-            </div>
+            </Paper>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div ref={optionsRef} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {currentQ.options.map((opt, idx) => {
                 const isSelected = selectedIdx === idx;
                 const isCorrect = opt.isCorrect;
                 const showResult = selectedIdx !== null;
                 return (
-                  <button
+                  <ButtonBase
                     key={idx}
-                    type="button"
                     disabled={showResult}
                     onClick={() => handleSelect(idx)}
                     className={cn(
-                      "flex items-start gap-3 rounded-xl border p-4 text-left text-sm transition-colors cursor-pointer disabled:cursor-default",
-                      !showResult && "border-border bg-card hover:bg-accent",
-                      showResult && isCorrect && "border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
-                      showResult && isSelected && !isCorrect && "border-red-500 bg-red-500/15 text-red-700 dark:text-red-300",
-                      showResult && !isSelected && !isCorrect && "border-border bg-card opacity-50"
+                      "flex items-start justify-start gap-3 rounded-lg border p-4 text-left text-sm transition-colors",
+                      !showResult && "border-border bg-card hover:border-outline hover:bg-muted",
+                      showResult && isCorrect && "border-good bg-good/10 text-good",
+                      showResult && isSelected && !isCorrect && "border-again bg-again/10 text-again",
+                      showResult && !isSelected && !isCorrect && "border-border bg-card opacity-60"
                     )}
                   >
-                    <kbd className="mt-0.5 shrink-0 rounded border border-current/25 px-1.5 py-0.5 font-mono text-[11px] font-semibold">
-                      {idx + 1}
-                    </kbd>
+                    <Kbd className="mt-0.5 shrink-0">{idx + 1}</Kbd>
                     <div className="min-w-0 flex-1">
                       <MarkdownContent content={opt.text} />
                     </div>
                     {showResult && isCorrect && (
-                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <CheckCircleIcon fontSize="small" titleAccess="Correct answer" />
                     )}
                     {showResult && isSelected && !isCorrect && (
-                      <XCircle className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
+                      <CancelIcon fontSize="small" titleAccess="Your answer, incorrect" />
                     )}
-                  </button>
+                  </ButtonBase>
                 );
               })}
             </div>
 
             {selectedIdx !== null && (
-              <Button size="lg" className="mt-auto w-full" onClick={handleNext}>
-                {currentIdx + 1 >= questions.length ? "View Results" : "Next Question"}
+              <Button
+                ref={mainActionRef}
+                variant="contained"
+                size="large"
+                fullWidth
+                className="mt-auto h-14 text-base"
+                onClick={handleNext}
+              >
+                {currentIdx + 1 >= questions.length ? "View results" : "Next question"}
+                {showKeyboardHints && <Kbd className="ml-3 hidden sm:inline">Space</Kbd>}
               </Button>
             )}
           </div>

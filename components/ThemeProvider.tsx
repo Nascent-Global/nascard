@@ -1,32 +1,45 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CssBaseline from "@mui/material/CssBaseline";
+import { ThemeProvider as MuiThemeProvider, useColorScheme } from "@mui/material/styles";
+import { SplashScreen } from "./skeletons";
+import { theme } from "@/lib/theme/theme";
 import { db, ensureDefaultProfile } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
 
+/**
+ * Asks the browser not to clear the user's cards when the device runs low on space.
+ * Some browsers show a prompt for this, so wait until there is something to protect.
+ */
+async function keepDataFromEviction() {
+  try {
+    if (!navigator.storage?.persist || (await navigator.storage.persisted())) return;
+    if ((await db.cards.count()) > 0) await navigator.storage.persist();
+  } catch {
+    // Not available here, for example in a private window
+  }
+}
+
+/** The app store owns the theme preference; this passes it on to MUI. */
+function ColorSchemeSync() {
+  const preference = useAppStore((s) => s.theme);
+  const { setMode } = useColorScheme();
+
+  useEffect(() => {
+    // Read the store directly: during hydration `preference` still holds the default,
+    // and applying that would flash the wrong scheme
+    setMode(useAppStore.getState().theme);
+  }, [preference, setMode]);
+
+  return null;
+}
+
 export default function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const theme = useAppStore((s) => s.theme);
   const zoomLevel = useAppStore((s) => s.zoomLevel);
   const activeProfileId = useAppStore((s) => s.activeProfileId);
   const setActiveProfileId = useAppStore((s) => s.setActiveProfileId);
   const [hydrated, setHydrated] = useState(false);
-
-  // Sync light / dark / system class on <html>
-  useEffect(() => {
-    const root = document.documentElement;
-    const apply = () => {
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      const shouldDark = theme === "dark" || (theme === "system" && prefersDark);
-      root.classList.toggle("dark", shouldDark);
-    };
-    apply();
-
-    if (theme === "system") {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      mq.addEventListener("change", apply);
-      return () => mq.removeEventListener("change", apply);
-    }
-  }, [theme]);
 
   // Sync zoom level via root font-size scaling
   useEffect(() => {
@@ -53,6 +66,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
       } finally {
         if (!cancelled) setHydrated(true);
       }
+      void keepDataFromEviction();
     })();
     return () => {
       cancelled = true;
@@ -72,13 +86,15 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
     }
   }, []);
 
-  if (!hydrated) {
-    return (
-      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Loading Nascard…
-      </div>
-    );
-  }
-
-  return <>{children}</>;
+  return (
+    <MuiThemeProvider theme={theme} defaultMode="system" disableTransitionOnChange>
+      <CssBaseline />
+      <ColorSchemeSync />
+      {hydrated ? (
+        children
+      ) : (
+        <SplashScreen />
+      )}
+    </MuiThemeProvider>
+  );
 }

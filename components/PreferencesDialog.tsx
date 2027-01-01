@@ -1,24 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import Button from "@mui/material/Button";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import IconButton from "@mui/material/IconButton";
+import Switch from "@mui/material/Switch";
+import TextField from "@mui/material/TextField";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
+import Typography from "@mui/material/Typography";
+import AddIcon from "@mui/icons-material/Add";
+import RemoveIcon from "@mui/icons-material/Remove";
+import AppDialog from "./AppDialog";
+import Disclosure from "./Disclosure";
+import SelectField from "./SelectField";
+import { confirmAction } from "@/store/confirmStore";
 import { useAppStore, type ThemeMode } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { resetAllData, updateProfileSettings } from "@/lib/db/database";
@@ -29,7 +25,38 @@ import {
   type MediaGcReport,
 } from "@/lib/db/mediaGc";
 import type { LeechAction, SchedulerAlgorithm } from "@/lib/db/types";
-import { cn } from "@/lib/utils";
+
+const THEME_MODES: ThemeMode[] = ["light", "dark", "system"];
+
+const SCHEDULER_OPTIONS: Array<{ value: SchedulerAlgorithm; label: string }> = [
+  { value: "fsrs", label: "FSRS v4.5" },
+  { value: "sm2", label: "SM-2" },
+];
+
+const LEECH_OPTIONS: Array<{ value: LeechAction; label: string }> = [
+  { value: "tag", label: "Tag #leech" },
+  { value: "suspend", label: "Tag and suspend" },
+];
+
+function SwitchRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <FormControlLabel
+      control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />}
+      label={label}
+      labelPlacement="start"
+      className="m-0 justify-between"
+      slotProps={{ typography: { variant: "body2" } }}
+    />
+  );
+}
 
 export default function PreferencesDialog() {
   const isOpen = useAppStore((s) => s.isPreferencesOpen);
@@ -37,6 +64,8 @@ export default function PreferencesDialog() {
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
   const zoomLevel = useAppStore((s) => s.zoomLevel);
+  const zoomIn = useAppStore((s) => s.zoomIn);
+  const zoomOut = useAppStore((s) => s.zoomOut);
   const resetZoom = useAppStore((s) => s.resetZoom);
   const showAnswerTimer = useAppStore((s) => s.showAnswerTimer);
   const setShowAnswerTimer = useAppStore((s) => s.setShowAnswerTimer);
@@ -110,13 +139,14 @@ export default function PreferencesDialog() {
   };
 
   const handleResetAll = async () => {
-    if (
-      !window.confirm(
-        "Permanently delete ALL profiles, decks, cards, and review history from this browser?"
-      )
-    ) {
-      return;
-    }
+    const confirmed = await confirmAction({
+      title: "Reset all data?",
+      message:
+        "Every profile, subject, card and review on this device will be permanently deleted. Create a backup first if you might need them.",
+      confirmLabel: "Delete everything",
+      destructive: true,
+    });
+    if (!confirmed) return;
     const fresh = await resetAllData();
     setActiveProfileId(fresh.id);
     toast("All local data reset", "info");
@@ -124,238 +154,180 @@ export default function PreferencesDialog() {
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={setOpen}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Preferences</DialogTitle>
-          <DialogDescription>
-            Appearance, scheduler algorithm, and study rules for{" "}
-            <strong>{profile?.name ?? "Default"}</strong>.
-          </DialogDescription>
-        </DialogHeader>
+    <AppDialog
+      open={isOpen}
+      onClose={() => setOpen(false)}
+      title="Preferences"
+      fullScreenOnMobile
+      onSubmit={handleSave}
+      actions={
+        <>
+          <Button onClick={() => setOpen(false)}>Cancel</Button>
+          <Button type="submit" variant="contained">
+            Save
+          </Button>
+        </>
+      }
+    >
+      <section className="flex flex-col gap-3">
+        <Typography variant="h3">Theme</Typography>
+        <ToggleButtonGroup
+          exclusive
+          fullWidth
+          size="small"
+          value={theme}
+          onChange={(_, next: ThemeMode | null) => next && setTheme(next)}
+          aria-label="Theme"
+        >
+          {THEME_MODES.map((mode) => (
+            <ToggleButton key={mode} value={mode} className="capitalize">
+              {mode}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </section>
 
-        <form onSubmit={handleSave} className="flex flex-1 flex-col gap-4 overflow-y-auto pr-1">
-          {/* Theme */}
-          <div className="flex flex-col gap-1.5">
-            <Label>Theme</Label>
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/60 p-1 text-sm">
-              {(["light", "dark", "system"] as ThemeMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setTheme(mode)}
-                  className={cn(
-                    "rounded-md py-1.5 capitalize cursor-pointer transition-colors",
-                    theme === mode
-                      ? "bg-card text-foreground font-medium shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          </div>
+      <section className="flex flex-col gap-4 pt-2">
+        <Typography variant="h3">Daily limits</Typography>
+        <div className="grid grid-cols-2 gap-4">
+          <TextField
+            id="pref-new"
+            label="New / day"
+            type="number"
+            value={dailyNew}
+            onChange={(e) => setDailyNew(e.target.value)}
+            slotProps={{ htmlInput: { min: 0, max: 9999 } }}
+          />
+          <TextField
+            id="pref-review"
+            label="Reviews / day"
+            type="number"
+            value={dailyReview}
+            onChange={(e) => setDailyReview(e.target.value)}
+            slotProps={{ htmlInput: { min: 0, max: 9999 } }}
+          />
+        </div>
+      </section>
 
-          {/* Scheduler algorithm */}
-          <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <Label className="text-sm font-semibold">Scheduling Algorithm</Label>
-                <p className="text-xs text-muted-foreground">
-                  FSRS v4.5 adapts intervals using stability &amp; difficulty.
-                </p>
-              </div>
-              <Select
-                value={scheduler}
-                onValueChange={(v) => setScheduler(v as SchedulerAlgorithm)}
-              >
-                <SelectTrigger className="w-32 bg-card">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="sm2">SM-2</SelectItem>
-                  <SelectItem value="fsrs">FSRS v4.5</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {scheduler === "fsrs" && (
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <Label htmlFor="pref-retention" className="text-xs">
-                  Desired retention (%)
-                </Label>
-                <Input
-                  id="pref-retention"
-                  type="number"
-                  min={70}
-                  max={99}
-                  value={desiredRetention}
-                  onChange={(e) => setDesiredRetention(e.target.value)}
-                  className="h-8 w-20 bg-card"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Daily limits */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="pref-new">New / day</Label>
-              <Input
-                id="pref-new"
-                type="number"
-                min={0}
-                max={9999}
-                value={dailyNew}
-                onChange={(e) => setDailyNew(e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="pref-review">Reviews / day</Label>
-              <Input
-                id="pref-review"
-                type="number"
-                min={0}
-                max={9999}
-                value={dailyReview}
-                onChange={(e) => setDailyReview(e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="pref-rollover">Day starts (hr)</Label>
-              <Input
-                id="pref-rollover"
-                type="number"
-                min={0}
-                max={23}
-                value={rolloverHour}
-                onChange={(e) => setRolloverHour(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {/* Leech detection */}
-          <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="pref-leech-threshold" className="text-xs">
-                Leech threshold (lapses)
-              </Label>
-              <Input
-                id="pref-leech-threshold"
-                type="number"
-                min={2}
-                max={50}
-                value={leechThreshold}
-                onChange={(e) => setLeechThreshold(e.target.value)}
-                className="h-8 bg-card"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-xs">Leech action</Label>
-              <Select
-                value={leechAction}
-                onValueChange={(v) => setLeechAction(v as LeechAction)}
-              >
-                <SelectTrigger size="sm" className="w-full bg-card">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="tag">Tag #leech</SelectItem>
-                  <SelectItem value="suspend">Tag &amp; auto-suspend</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* Toggles */}
-          <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Interval fuzz (spread due dates)</span>
-              <input
-                type="checkbox"
-                checked={enableFuzz}
-                onChange={(e) => setEnableFuzz(e.target.checked)}
-              />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Bury reverse/cloze siblings until tomorrow</span>
-              <input
-                type="checkbox"
-                checked={burySiblings}
-                onChange={(e) => setBurySiblings(e.target.checked)}
-              />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Show answer timer during study</span>
-              <input
-                type="checkbox"
-                checked={showAnswerTimer}
-                onChange={(e) => setShowAnswerTimer(e.target.checked)}
-              />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Show keyboard shortcut badges</span>
-              <input
-                type="checkbox"
-                checked={showKeyboardHints}
-                onChange={(e) => setShowKeyboardHints(e.target.checked)}
-              />
-            </label>
-            <div className="flex items-center justify-between pt-1">
-              <span>Zoom level: {Math.round(zoomLevel * 100)}%</span>
-              <Button type="button" variant="ghost" size="sm" onClick={resetZoom}>
-                Reset
+      <Disclosure label="Advanced">
+        <Typography variant="h3">Display</Typography>
+        <div className="flex flex-col">
+          <div className="flex items-center justify-between text-sm">
+            <span>Zoom</span>
+            <span className="flex items-center gap-1 tabular-nums">
+              <IconButton onClick={zoomOut} aria-label="Zoom out">
+                <RemoveIcon fontSize="small" />
+              </IconButton>
+              <Button size="small" onClick={resetZoom} title="Reset zoom">
+                {Math.round(zoomLevel * 100)}%
               </Button>
-            </div>
+              <IconButton onClick={zoomIn} aria-label="Zoom in">
+                <AddIcon fontSize="small" />
+              </IconButton>
+            </span>
           </div>
+        <SwitchRow
+          label="Show answer timer during study"
+          checked={showAnswerTimer}
+          onChange={setShowAnswerTimer}
+        />
+        <SwitchRow
+          label="Show keyboard shortcut badges"
+          checked={showKeyboardHints}
+          onChange={setShowKeyboardHints}
+        />
+        </div>
 
-          {/* Media Garbage Collection */}
-          {mediaReport && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
-              <div>
-                <div className="font-semibold text-foreground">
-                  Media Storage ({mediaReport.totalAssets} file{mediaReport.totalAssets === 1 ? "" : "s"} ·{" "}
-                  {formatBytes(mediaReport.totalBytes)})
-                </div>
-                <div className="text-muted-foreground">
-                  {mediaReport.orphanAssets > 0
-                    ? `${mediaReport.orphanAssets} orphaned (${formatBytes(mediaReport.orphanBytes)}) ready to clean`
-                    : "All stored images/audio are actively referenced."}
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={cleaningMedia || mediaReport.orphanAssets === 0}
-                onClick={() => void handleCleanupMedia()}
-              >
-                {cleaningMedia ? "Cleaning…" : "Clean Up"}
-              </Button>
-            </div>
+        <Typography variant="h3">Scheduling</Typography>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <SelectField
+            id="pref-scheduler"
+            label="Algorithm"
+            value={scheduler}
+            onChange={setScheduler}
+            options={SCHEDULER_OPTIONS}
+          />
+          {scheduler === "fsrs" && (
+            <TextField
+              id="pref-retention"
+              label="Desired retention (%)"
+              type="number"
+              value={desiredRetention}
+              onChange={(e) => setDesiredRetention(e.target.value)}
+              slotProps={{ htmlInput: { min: 70, max: 99 } }}
+            />
           )}
+        </div>
+          <TextField
+            id="pref-rollover"
+            label="Day starts (hour)"
+            type="number"
+            value={rolloverHour}
+            onChange={(e) => setRolloverHour(e.target.value)}
+            slotProps={{ htmlInput: { min: 0, max: 23 } }}
+          />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <TextField
+            id="pref-leech-threshold"
+            label="Leech threshold (lapses)"
+            type="number"
+            value={leechThreshold}
+            onChange={(e) => setLeechThreshold(e.target.value)}
+            slotProps={{ htmlInput: { min: 2, max: 50 } }}
+          />
+          <SelectField
+            id="pref-leech-action"
+            label="Leech action"
+            value={leechAction}
+            onChange={setLeechAction}
+            options={LEECH_OPTIONS}
+          />
+        </div>
+        <div className="flex flex-col">
+          <SwitchRow
+            label="Interval fuzz (spread due dates)"
+            checked={enableFuzz}
+            onChange={setEnableFuzz}
+          />
+          <SwitchRow
+            label="Bury reverse/cloze siblings until tomorrow"
+            checked={burySiblings}
+            onChange={setBurySiblings}
+          />
+        </div>
 
-          <div className="flex items-center justify-between border-t border-border pt-3">
+        <Typography variant="h3">Data</Typography>
+        {mediaReport && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm">
+              <div>
+                Media storage: {mediaReport.totalAssets} file
+                {mediaReport.totalAssets === 1 ? "" : "s"} ({formatBytes(mediaReport.totalBytes)})
+              </div>
+              {mediaReport.orphanAssets > 0 && (
+                <div className="text-xs text-muted-foreground">
+                  {mediaReport.orphanAssets} unused ({formatBytes(mediaReport.orphanBytes)})
+                </div>
+              )}
+            </div>
             <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="text-destructive hover:text-destructive"
-              onClick={() => void handleResetAll()}
+              variant="tonal"
+              disabled={cleaningMedia || mediaReport.orphanAssets === 0}
+              onClick={() => void handleCleanupMedia()}
             >
-              Reset All Data
+              {cleaningMedia ? "Cleaning…" : "Clean up"}
             </Button>
           </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">Save</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        )}
+        <Button
+          variant="outlined"
+          color="error"
+          className="self-start"
+          onClick={() => void handleResetAll()}
+        >
+          Reset all data
+        </Button>
+      </Disclosure>
+    </AppDialog>
   );
 }

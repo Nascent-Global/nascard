@@ -2,17 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Check, Pencil, Plus, Trash2 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import List from "@mui/material/List";
+import ListItemButton from "@mui/material/ListItemButton";
+import ListItemText from "@mui/material/ListItemText";
+import TextField from "@mui/material/TextField";
+import AddIcon from "@mui/icons-material/Add";
+import CheckIcon from "@mui/icons-material/Check";
+import DeleteIcon from "@mui/icons-material/DeleteOutlined";
+import EditIcon from "@mui/icons-material/EditOutlined";
+import AppDialog from "./AppDialog";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
+import { confirmAction } from "@/store/confirmStore";
 import { useAppStore } from "@/store/appStore";
 import {
   createProfile,
@@ -20,7 +22,6 @@ import {
   deleteProfile,
   renameProfile,
 } from "@/lib/db/database";
-import { cn } from "@/lib/utils";
 
 export default function ProfilePicker() {
   const { isOpen, closeDialog } = useProfileDialogStore();
@@ -89,13 +90,13 @@ export default function ProfilePicker() {
       setError("You must keep at least one profile.");
       return;
     }
-    if (
-      !window.confirm(
-        `Delete profile "${selectedProfile.name}" and all of its decks, cards, and review history?`
-      )
-    ) {
-      return;
-    }
+    const confirmed = await confirmAction({
+      title: "Delete profile?",
+      message: `"${selectedProfile.name}" and all of its subjects, cards and review history will be deleted. This cannot be undone.`,
+      confirmLabel: "Delete profile",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       await deleteProfile(selectedProfile.id);
       const remaining = profiles.filter((p) => p.id !== selectedProfile.id);
@@ -111,115 +112,100 @@ export default function ProfilePicker() {
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Profiles</DialogTitle>
-          <DialogDescription>
-            Each profile keeps its own decks, cards, limits, and review history.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="grid grid-cols-5 gap-3">
-          <div className="col-span-3 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-muted/40 p-1.5">
-            {profiles.map((profile) => {
-              const isSelected = selectedProfile?.id === profile.id;
-              const isActive = activeProfileId === profile.id;
-              return (
-                <button
-                  key={profile.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedId(profile.id);
-                    setMode("idle");
-                    setError(null);
-                  }}
-                  onDoubleClick={() => {
-                    setActiveProfileId(profile.id);
-                    closeDialog();
-                  }}
-                  className={cn(
-                    "flex items-center justify-between rounded px-2.5 py-1.5 text-left text-sm cursor-pointer transition-colors",
-                    isSelected
-                      ? "bg-primary text-primary-foreground font-medium"
-                      : "hover:bg-accent text-foreground"
-                  )}
-                >
-                  <span className="truncate">{profile.name}</span>
-                  {isActive && <Check className="size-3.5 shrink-0 opacity-80" />}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="col-span-2 flex flex-col gap-2">
-            <Button onClick={handleOpen} disabled={!selectedProfile}>
-              Open
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setMode("add");
-                setNameInput("");
-                setError(null);
-              }}
-            >
-              <Plus className="size-3.5" /> Add
-            </Button>
-            <Button
-              variant="outline"
-              disabled={!selectedProfile}
-              onClick={() => {
-                if (!selectedProfile) return;
-                setMode("rename");
-                setNameInput(selectedProfile.name);
-                setError(null);
-              }}
-            >
-              <Pencil className="size-3.5" /> Rename
-            </Button>
-            <Button
-              variant="outline"
-              className="text-destructive hover:text-destructive"
-              disabled={!selectedProfile || profiles.length <= 1}
-              onClick={() => void handleDelete()}
-            >
-              <Trash2 className="size-3.5" /> Delete
-            </Button>
-          </div>
-        </div>
-
-        {mode !== "idle" && (
-          <form
-            onSubmit={mode === "add" ? handleAddSubmit : handleRenameSubmit}
-            className="flex items-center gap-2 border-t border-border pt-3"
+    <AppDialog
+      open={isOpen}
+      onClose={closeDialog}
+      title="Profiles"
+      maxWidth="xs"
+      actions={
+        <>
+          <Button onClick={closeDialog}>Cancel</Button>
+          <Button variant="contained" onClick={handleOpen} disabled={!selectedProfile}>
+            Open profile
+          </Button>
+        </>
+      }
+    >
+      <List disablePadding className="max-h-60 shrink-0 overflow-y-auto rounded-xl bg-muted">
+        {profiles.map((profile) => (
+          <ListItemButton
+            key={profile.id}
+            selected={selectedProfile?.id === profile.id}
+            aria-current={activeProfileId === profile.id ? "true" : undefined}
+            onClick={() => {
+              setSelectedId(profile.id);
+              setMode("idle");
+              setError(null);
+            }}
+            onDoubleClick={() => {
+              setActiveProfileId(profile.id);
+              closeDialog();
+            }}
           >
-            <Input
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              placeholder={mode === "add" ? "New profile name…" : "Updated name…"}
-              autoFocus
-              maxLength={60}
+            <ListItemText
+              primary={profile.name}
+              slotProps={{ primary: { noWrap: true } }}
             />
-            <Button type="submit" size="sm">
-              {mode === "add" ? "Create" : "Save"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setMode("idle");
-                setError(null);
-              }}
-            >
-              Cancel
-            </Button>
-          </form>
-        )}
+            {activeProfileId === profile.id && (
+              <CheckIcon fontSize="small" titleAccess="Active profile" />
+            )}
+          </ListItemButton>
+        ))}
+      </List>
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
-      </DialogContent>
-    </Dialog>
+      <div className="flex flex-wrap gap-1">
+        <Button
+          startIcon={<AddIcon />}
+          onClick={() => {
+            setMode("add");
+            setNameInput("");
+            setError(null);
+          }}
+        >
+          Add
+        </Button>
+        <Button
+          startIcon={<EditIcon />}
+          disabled={!selectedProfile}
+          onClick={() => {
+            if (!selectedProfile) return;
+            setMode("rename");
+            setNameInput(selectedProfile.name);
+            setError(null);
+          }}
+        >
+          Rename
+        </Button>
+        <Button
+          color="error"
+          startIcon={<DeleteIcon />}
+          disabled={!selectedProfile || profiles.length <= 1}
+          onClick={() => void handleDelete()}
+        >
+          Delete
+        </Button>
+      </div>
+
+      {mode !== "idle" && (
+        <form
+          key={mode}
+          onSubmit={mode === "add" ? handleAddSubmit : handleRenameSubmit}
+          className="flex items-center gap-2"
+        >
+          <TextField
+            label={mode === "add" ? "New profile name" : "Profile name"}
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            autoFocus
+            slotProps={{ htmlInput: { maxLength: 60 } }}
+          />
+          <Button type="submit" variant="tonal" className="shrink-0">
+            {mode === "add" ? "Create" : "Save"}
+          </Button>
+        </form>
+      )}
+
+      {error && <Alert severity="error">{error}</Alert>}
+    </AppDialog>
   );
 }

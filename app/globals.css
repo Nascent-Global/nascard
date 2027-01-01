@@ -1,113 +1,112 @@
-@import "tailwindcss";
-@import "tw-animate-css";
+/* Layer order must be declared first: MUI sits above Tailwind's reset and below its utilities */
+@layer theme, base, mui, components, utilities;
+/*
+ * Only the folders with class names. By default the whole project is watched, and the build then
+ * reads src-tauri/target as well, which takes many gigabytes of memory.
+ */
+@import "tailwindcss" source(none);
 @import "katex/dist/katex.min.css";
+@source "../app";
+@source "../components";
+@source "../lib";
 
+/* Follow the app theme (class set by MUI), not the system preference */
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Tailwind color names are aliases of the MUI theme (lib/theme/theme.ts).
+ * Change colors there, never here.
+ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  --color-ring: var(--ring);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-destructive: var(--destructive);
-  --color-count-new: var(--count-new);
-  --color-count-learn: var(--count-learn);
-  --color-count-due: var(--count-due);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-mono: "Roboto Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Only for the heading of the session complete screen */
+  --font-editorial: "Newsreader Variable", Newsreader, Georgia, serif;
+
+  --color-background: var(--mui-palette-background-default);
+  --color-foreground: var(--mui-palette-text-primary);
+  --color-muted-foreground: var(--mui-palette-text-secondary);
+  --color-card: var(--mui-palette-background-paper);
+  --color-muted: var(--mui-palette-surface-container);
+  --color-accent: var(--mui-palette-surface-containerHigh);
+  --color-selected: var(--mui-palette-surface-selected);
+  --color-border: var(--mui-palette-divider);
+  --color-outline: var(--mui-palette-surface-outline);
+
+  /* Text, icons, lines and focus rings */
+  --color-primary: var(--mui-palette-primary-main);
+  /* Yellow fills, always with on-brand content */
+  --color-brand: var(--mui-palette-brand-main);
+  --color-on-brand: var(--mui-palette-brand-contrastText);
+
+  /* Ratings, reused for card states and feedback */
+  --color-again: var(--mui-palette-error-main);
+  --color-hard: var(--mui-palette-warning-main);
+  --color-good: var(--mui-palette-success-main);
+  --color-easy: var(--mui-palette-info-main);
+
+  /* Charts: one gold, one gray. States keep the rating colors */
+  --color-chart: var(--mui-palette-chart-main);
+  --color-chart-neutral: var(--mui-palette-chart-neutral);
+
+  /* Classes used by the copied Bklit charts in components/charts */
+  --color-ring: var(--mui-palette-primary-main);
+  --color-chart-label: var(--chart-label);
+  --color-chart-tooltip-background: var(--chart-tooltip-background);
+  --color-chart-tooltip-foreground: var(--chart-tooltip-foreground);
+  --color-chart-tooltip-muted: var(--chart-tooltip-muted);
 }
 
+/* Bklit chart variables, all taken from the MUI theme so they follow light and dark mode */
 :root {
-  --radius: 0.375rem;
+  --foreground: var(--mui-palette-text-primary);
+  --muted-foreground: var(--mui-palette-text-secondary);
+  --border: var(--mui-palette-divider);
 
-  --background: #f9f8f6;
-  --foreground: #191816;
+  --chart-background: var(--mui-palette-background-paper);
+  --chart-foreground: var(--mui-palette-text-primary);
+  --chart-foreground-muted: var(--mui-palette-text-secondary);
+  --chart-label: var(--mui-palette-text-secondary);
+  --chart-grid: var(--mui-palette-divider);
+  --chart-crosshair: var(--mui-palette-surface-outline);
+  --chart-indicator-color: var(--mui-palette-text-primary);
+  --chart-indicator-secondary-color: var(--mui-palette-divider);
+  --chart-line-primary: var(--mui-palette-chart-main);
+  --chart-line-secondary: var(--mui-palette-info-main);
+  --chart-tooltip-background: var(--mui-palette-background-paper);
+  --chart-tooltip-foreground: var(--mui-palette-text-primary);
+  --chart-tooltip-muted: var(--mui-palette-text-secondary);
 
-  --card: #fdfcfa;
-  --card-foreground: #191816;
-
-  --popover: #fdfcfa;
-  --popover-foreground: #191816;
-
-  --primary: #1f1e1b;
-  --primary-foreground: #f9f8f6;
-
-  --secondary: #efede8;
-  --secondary-foreground: #1f1e1b;
-
-  --muted: #f1efe9;
-  --muted-foreground: #6b6861;
-
-  --accent: #eae7e0;
-  --accent-foreground: #191816;
-
-  --destructive: #c43b3b;
-  --border: #e6e3dd;
-  --input: #dcd8d0;
-  --ring: #78746c;
-
-  --count-new: #2a63b8;
-  --count-learn: #b86f15;
-  --count-due: #227d4a;
-}
-
-.dark {
-  --background: #121211;
-  --foreground: #ebe9e4;
-
-  --card: #181816;
-  --card-foreground: #ebe9e4;
-
-  --popover: #1d1d1b;
-  --popover-foreground: #ebe9e4;
-
-  --primary: #ebe9e4;
-  --primary-foreground: #141413;
-
-  --secondary: #222220;
-  --secondary-foreground: #ebe9e4;
-
-  --muted: #1e1e1c;
-  --muted-foreground: #96928a;
-
-  --accent: #272724;
-  --accent-foreground: #f2f0eb;
-
-  --destructive: #e05a5a;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.13);
-  --ring: #96928a;
-
-  --count-new: #6da3ef;
-  --count-learn: #e3a748;
-  --count-due: #5ec285;
+  --chart-scale-01: var(--mui-palette-surface-containerHigh);
+  --chart-scale-02: var(--mui-palette-chart-heat1);
+  --chart-scale-03: var(--mui-palette-chart-heat2);
+  --chart-scale-04: var(--mui-palette-chart-heat3);
+  --chart-scale-05: var(--mui-palette-chart-heat4);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--mui-palette-divider);
   }
+}
 
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-family: var(--font-sans);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Hidden at first, so fast loads do not flicker. The delay also applies with reduced motion. */
+.loading-placeholder {
+  animation: loading-placeholder-in 200ms ease-out 150ms both;
+}
+
+@keyframes loading-placeholder-in {
+  from {
+    opacity: 0;
   }
 }
 
@@ -164,27 +163,27 @@
 }
 
 .markdown-body blockquote {
-  border-left: 3px solid var(--border);
+  border-left: 3px solid var(--mui-palette-divider);
   padding: 0.25rem 0 0.25rem 0.9rem;
-  color: var(--muted-foreground);
+  color: var(--mui-palette-text-secondary);
   margin: 0.65rem 0;
 }
 
 .markdown-body hr {
   border: 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--mui-palette-divider);
   margin: 1rem 0;
 }
 
 .markdown-body a {
-  color: var(--count-new);
+  color: var(--mui-palette-info-main);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .markdown-body code:not(pre code) {
-  background: var(--muted);
-  border: 1px solid var(--border);
+  background: var(--mui-palette-surface-container);
+  border: 1px solid var(--mui-palette-divider);
   border-radius: 0.3rem;
   padding: 0.1rem 0.35rem;
   font-size: 0.88em;
@@ -192,8 +191,8 @@
 }
 
 .markdown-body pre {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #18181b;
+  color: #f4f4f5;
   border-radius: 0.5rem;
   padding: 0.85rem 1rem;
   overflow-x: auto;
@@ -220,13 +219,13 @@
 
 .markdown-body th,
 .markdown-body td {
-  border: 1px solid var(--border);
+  border: 1px solid var(--mui-palette-divider);
   padding: 0.45rem 0.7rem;
   text-align: left;
 }
 
 .markdown-body th {
-  background: var(--muted);
+  background: var(--mui-palette-surface-container);
   font-weight: 600;
 }
 
@@ -278,4 +277,15 @@
 .hljs-attribute,
 .hljs-name {
   color: #7ee787;
+}
+
+/* The session complete screen has its own paper tones. Dark mode keeps the app theme. */
+:root:not(.dark) .session-complete {
+  --mui-palette-background-default: #f7f6f0;
+  --mui-palette-background-paper: #fffdf8;
+  --mui-palette-brand-main: #ffd51c;
+  --mui-palette-brand-contrastText: #24231c;
+  --mui-palette-text-primary: #24231c;
+  --mui-palette-text-secondary: #6f6c61;
+  --mui-palette-divider: #e1ded3;
 }

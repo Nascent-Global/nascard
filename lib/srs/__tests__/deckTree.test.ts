@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDeckTree,
+  findNextStudyDeck,
   flattenDeckTree,
   getDeckAndDescendantIds,
   getDeckLeafName,
@@ -65,5 +66,27 @@ describe("nested deck tree utilities", () => {
       makeDeck("other", "Languages"),
     ];
     expect(getDeckAndDescendantIds(decks, "root")).toEqual(["root", "jp", "n5"]);
+  });
+});
+
+describe("findNextStudyDeck", () => {
+  const roots = buildDeckTree([
+    { deck: makeDeck("cs", "CS"), counts: makeCounts(1) },
+    { deck: makeDeck("algo", "CS::Algorithms"), counts: makeCounts(1) },
+    { deck: makeDeck("graphs", "Math::Graphs"), counts: makeCounts(1) },
+  ]);
+  const next = (...ids: string[]) => findNextStudyDeck(roots, (d) => ids.includes(d.id))?.id;
+
+  it("prefers a parent, which also covers its subdecks", () => {
+    expect(next("cs", "algo", "graphs")).toBe("cs");
+  });
+
+  it("goes into subdecks when the parent is finished or is only a group", () => {
+    expect(next("algo", "graphs")).toBe("algo");
+    expect(next("graphs")).toBe("graphs");
+  });
+
+  it("returns nothing when every deck is finished", () => {
+    expect(next()).toBeUndefined();
   });
 });

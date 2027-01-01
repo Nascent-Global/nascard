@@ -2,33 +2,33 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Image as ImageIcon, Music, Star, X } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import MarkdownEditor from "./MarkdownEditor";
+import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import Chip from "@mui/material/Chip";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import IconButton from "@mui/material/IconButton";
+import Switch from "@mui/material/Switch";
+import TextField from "@mui/material/TextField";
+import AudioFileIcon from "@mui/icons-material/AudioFileOutlined";
+import CloseIcon from "@mui/icons-material/Close";
+import AppDialog from "./AppDialog";
+import Disclosure from "./Disclosure";
+import SelectField from "./SelectField";
+import MarkdownEditor, { type MarkdownEditorHandle } from "./MarkdownEditor";
 import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
 import { db, createCard, saveMediaBlob, updateCard } from "@/lib/db/database";
 import { extractClozeIndices } from "@/lib/srs/cloze";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
-import { cn } from "@/lib/utils";
 
 type NoteMode = "basic" | "basic-reverse" | "cloze" | "type";
+
+const NOTE_MODE_OPTIONS: Array<{ value: NoteMode | "occlusion"; label: string }> = [
+  { value: "basic", label: "Basic" },
+  { value: "basic-reverse", label: "Basic + reverse" },
+  { value: "cloze", label: "Cloze deletion" },
+  { value: "type", label: "Type-in answer" },
+];
 
 export default function CardEditorDialog() {
   const isOpen = useAppStore((s) => s.isCardDialogOpen);
@@ -67,7 +67,7 @@ export default function CardEditorDialog() {
   const [audioMediaId, setAudioMediaId] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const frontRef = useRef<HTMLTextAreaElement>(null);
+  const frontRef = useRef<MarkdownEditorHandle>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
   const isEditMode = Boolean(editingCardId);
@@ -100,13 +100,16 @@ export default function CardEditorDialog() {
       setIsStarred(false);
       setSuspended(false);
       setAudioMediaId(undefined);
-      const preferred =
-        defaultCardDeckId && decks.some((d) => d.id === defaultCardDeckId)
-          ? defaultCardDeckId
-          : decks[0]?.id ?? "";
-      setDeckId(preferred);
+      setDeckId(defaultCardDeckId ?? "");
     }
-  }, [isOpen, editingCardId, editingCard, defaultCardDeckId, decks]);
+  }, [isOpen, editingCardId, editingCard, defaultCardDeckId]);
+
+  // Apart from the reset above: decks can load or change while someone is typing, and that must
+  // not clear the card
+  useEffect(() => {
+    if (!isOpen || editingCardId || decks.length === 0) return;
+    setDeckId((prev) => (decks.some((d) => d.id === prev) ? prev : decks[0].id));
+  }, [isOpen, editingCardId, decks]);
 
   const addTag = (raw: string) => {
     const cleaned = raw.trim().replace(/^#/, "");
@@ -129,10 +132,22 @@ export default function CardEditorDialog() {
 
   const clozeIndices = useMemo(() => extractClozeIndices(question), [question]);
 
+  const handleModeChange = (mode: NoteMode | "occlusion") => {
+    if (mode !== "occlusion") {
+      setNoteMode(mode);
+      return;
+    }
+    // Image occlusion has its own editor. Let the dropdown close first.
+    setTimeout(() => {
+      closeDialog();
+      openOcclusionDialog(deckId || null);
+    }, 0);
+  };
+
   const handleSave = async (closeAfter: boolean) => {
     if (!profile) return;
     if (!deckId) {
-      setError("Please create or select a deck first.");
+      setError("Please create or select a subject first.");
       return;
     }
     if (!question.trim()) {
@@ -277,280 +292,220 @@ export default function CardEditorDialog() {
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="flex max-h-[92vh] w-[95vw] !max-w-4xl flex-col gap-3 overflow-hidden p-4">
-        <DialogHeader className="flex-row items-center justify-between space-y-0 pr-6">
-          <DialogTitle>{isEditMode ? "Edit Card" : "Add Card"}</DialogTitle>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsStarred((s) => !s)}
-              title="Star card"
-              className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs cursor-pointer transition-colors",
-                isStarred
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-500"
-                  : "border-border text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <Star className={cn("size-3.5", isStarred && "fill-current")} />
-              <span>{isStarred ? "Starred" : "Star"}</span>
-            </button>
-            {isEditMode && (
-              <button
-                type="button"
-                onClick={() => setSuspended((s) => !s)}
-                className={cn(
-                  "rounded-md border px-2 py-1 text-xs cursor-pointer transition-colors",
-                  suspended
-                    ? "border-orange-500/40 bg-orange-500/10 text-orange-500"
-                    : "border-border text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {suspended ? "Suspended" : "Active"}
-              </button>
-            )}
-          </div>
-        </DialogHeader>
-
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto pr-1">
-          {/* Deck & Note Type selectors */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <Label htmlFor="card-deck" className="text-sm font-semibold">
-                Deck
-              </Label>
-              {decks.length === 0 ? (
-                <p className="text-sm text-destructive">Create a deck first.</p>
-              ) : (
-                <Select value={deckId} onValueChange={setDeckId}>
-                  <SelectTrigger id="card-deck" className="w-56">
-                    <SelectValue placeholder="Select a deck" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {decks.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>
-                        {d.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Label htmlFor="card-type" className="text-sm font-semibold">
-                Type
-              </Label>
-              <Select
-                value={noteMode}
-                onValueChange={(v) => setNoteMode(v as NoteMode)}
-              >
-                <SelectTrigger id="card-type" className="w-48">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="basic">Basic</SelectItem>
-                  {!isEditMode && (
-                    <SelectItem value="basic-reverse">Basic + Reverse</SelectItem>
-                  )}
-                  <SelectItem value="cloze">Cloze Deletion</SelectItem>
-                  <SelectItem value="type">Type-in-the-Answer</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {!isEditMode && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const chosen = deckId;
-                  closeDialog();
-                  openOcclusionDialog(chosen || null);
-                }}
-              >
-                <ImageIcon className="size-3.5" /> Image Occlusion
-              </Button>
-            )}
-
-            <input
-              ref={audioInputRef}
-              type="file"
-              accept="audio/*"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const saved = await saveMediaBlob(file, file.name);
-                setAudioMediaId(saved.id);
-                toast("Audio attached (stored offline)", "success");
-                e.target.value = "";
-              }}
-            />
+    <AppDialog
+      open={isOpen}
+      onClose={closeDialog}
+      title={isEditMode ? "Edit card" : "Add card"}
+      fullScreenOnMobile
+      actions={
+        <>
+          {isEditMode && <Button onClick={closeDialog}>Cancel</Button>}
+          {!isEditMode && (
             <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => audioInputRef.current?.click()}
-            >
-              <Music className="size-3.5" /> {audioMediaId ? "Replace Audio" : "Attach Audio"}
-            </Button>
-            {audioMediaId && (
-              <div className="flex items-center gap-1.5">
-                <AudioAttachmentPlayer mediaId={audioMediaId} />
-                <button
-                  type="button"
-                  onClick={() => setAudioMediaId(undefined)}
-                  className="rounded p-1 text-muted-foreground hover:bg-destructive/15 hover:text-destructive cursor-pointer"
-                  title="Remove audio"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Front / Cloze Text */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="card-front" className="text-sm font-semibold">
-                {noteMode === "cloze" ? "Text (use {{c1::answer}} or {{c1::answer::hint}})" : "Front"}
-              </Label>
-              {noteMode === "cloze" && clozeIndices.length > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  {isEditMode
-                    ? `Active cloze: c${editingCard?.clozeIndex ?? clozeIndices[0]}`
-                    : `Will create ${clozeIndices.length} card(s): ${clozeIndices.map((i) => `c${i}`).join(", ")}`}
-                </span>
-              )}
-            </div>
-            <MarkdownEditor
-              id="card-front"
-              value={question}
-              onChange={setQuestion}
-              placeholder={
-                noteMode === "cloze"
-                  ? "The capital of Nepal is {{c1::Kathmandu::city}}."
-                  : "Question or prompt… (supports Markdown, `code`, $math$)"
-              }
-              minHeightClass="min-h-[82px] max-h-[120px]"
-              defaultMode="split"
-              autoFocus
-              inputRef={frontRef}
-              onSubmitShortcut={() => void handleSave(isEditMode)}
-            />
-          </div>
-
-          {/* Back / Extra */}
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="card-back" className="text-sm font-semibold">
-              {noteMode === "cloze" ? "Extra (optional note shown on back)" : "Back"}
-            </Label>
-            <MarkdownEditor
-              id="card-back"
-              value={answer}
-              onChange={setAnswer}
-              placeholder={
-                noteMode === "cloze"
-                  ? "Optional extra context, formula, or image…"
-                  : "Answer, explanation, code snippet, table, or $$formula$$…"
-              }
-              minHeightClass="min-h-[104px] max-h-[160px]"
-              defaultMode="split"
-              onSubmitShortcut={() => void handleSave(isEditMode)}
-            />
-          </div>
-
-          {/* Tags */}
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="card-tags" className="text-sm font-semibold">
-              Tags
-            </Label>
-            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring/40">
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center gap-1 rounded bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
-                >
-                  #{tag}
-                  <button
-                    type="button"
-                    onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
-                    className="text-muted-foreground hover:text-foreground cursor-pointer"
-                    aria-label={`Remove tag ${tag}`}
-                  >
-                    <X className="size-3" />
-                  </button>
-                </span>
-              ))}
-              <Input
-                id="card-tags"
-                value={tagInput}
-                onChange={(e) => setTagInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === "," || e.key === " ") {
-                    if (tagInput.trim()) {
-                      e.preventDefault();
-                      addTag(tagInput);
-                    }
-                  } else if (e.key === "Backspace" && !tagInput && tags.length > 0) {
-                    setTags((prev) => prev.slice(0, -1));
-                  }
-                }}
-                placeholder="Type tag and press Enter…"
-                className="h-7 flex-1 min-w-[140px] border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
-              />
-            </div>
-            {suggestedTags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                <span>Suggestions:</span>
-                {suggestedTags.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => addTag(t)}
-                    className="rounded border border-border px-1.5 py-0.5 hover:bg-accent hover:text-foreground cursor-pointer"
-                  >
-                    +{t}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {error && <p className="text-sm text-destructive">{error}</p>}
-        </div>
-
-        <DialogFooter className="flex-row items-center justify-between border-t border-border pt-3 sm:justify-between">
-          <span className="hidden text-xs text-muted-foreground sm:inline">
-            Tip: Press <kbd className="rounded border border-border px-1 py-0.5 font-mono">Ctrl+Enter</kbd> to save · paste/drop images to attach offline
-          </span>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" onClick={closeDialog}>
-              Cancel
-            </Button>
-            {!isEditMode && (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={saving || decks.length === 0}
-                onClick={() => void handleSave(true)}
-              >
-                Save &amp; Close
-              </Button>
-            )}
-            <Button
-              type="button"
+              variant="tonal"
               disabled={saving || decks.length === 0}
-              onClick={() => void handleSave(isEditMode)}
+              onClick={() => void handleSave(true)}
             >
-              {saving ? "Saving…" : isEditMode ? "Save Changes" : "Add Card"}
+              Save &amp; close
             </Button>
+          )}
+          <Button
+            variant="contained"
+            disabled={saving || decks.length === 0}
+            onClick={() => void handleSave(isEditMode)}
+          >
+            {saving ? "Saving…" : isEditMode ? "Save changes" : "Add card"}
+          </Button>
+        </>
+      }
+    >
+      {decks.length === 0 && <Alert severity="warning">Create a subject first.</Alert>}
+
+      {/* Deck & Note Type selectors */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <SelectField
+          id="card-deck"
+          label="Subject"
+          value={deckId}
+          onChange={setDeckId}
+          options={decks.map((d) => ({ value: d.id, label: d.title }))}
+        />
+        <SelectField
+          id="card-type"
+          label="Type"
+          value={noteMode}
+          onChange={handleModeChange}
+          options={
+            isEditMode
+              ? NOTE_MODE_OPTIONS.filter((o) => o.value !== "basic-reverse")
+              : [...NOTE_MODE_OPTIONS, { value: "occlusion", label: "Image occlusion" }]
+          }
+        />
+      </div>
+
+      {/* Front / Cloze Text */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span id="card-front-label" className="text-sm font-medium">
+            {noteMode === "cloze" ? "Text" : "Front"}
+          </span>
+          {noteMode === "cloze" && clozeIndices.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {isEditMode
+                ? `Active cloze: c${editingCard?.clozeIndex ?? clozeIndices[0]}`
+                : `Will create ${clozeIndices.length} card(s): ${clozeIndices.map((i) => `c${i}`).join(", ")}`}
+            </span>
+          )}
+        </div>
+        <MarkdownEditor
+          labelId="card-front-label"
+          value={question}
+          onChange={setQuestion}
+          placeholder={
+            noteMode === "cloze"
+              ? "Select a word and press the cloze button to hide it"
+              : "Question or prompt"
+          }
+          cloze={noteMode === "cloze"}
+          autoFocus
+          ref={frontRef}
+          onSubmitShortcut={() => void handleSave(isEditMode)}
+        />
+      </div>
+
+      {/* Back / Extra */}
+      <div className="flex flex-col gap-1.5">
+        <span id="card-back-label" className="text-sm font-medium">
+          {noteMode === "cloze" ? "Extra note" : "Back"}
+        </span>
+        <MarkdownEditor
+          labelId="card-back-label"
+          value={answer}
+          onChange={setAnswer}
+          placeholder={noteMode === "cloze" ? "Optional note" : "Answer"}
+          onSubmitShortcut={() => void handleSave(isEditMode)}
+        />
+      </div>
+
+      <Disclosure
+        // Remount when another card loads, so its extras are visible right away
+        key={editingCard?.id ?? "new"}
+        label="More options"
+        defaultOpen={Boolean(
+          editingCard &&
+            (editingCard.tags.length > 0 || editingCard.audioMediaId || editingCard.suspended)
+        )}
+      >
+      {/* Tags */}
+      <div className="flex flex-col gap-2">
+        <TextField
+          id="card-tags"
+          label="Tags"
+          value={tagInput}
+          onChange={(e) => setTagInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "," || e.key === " ") {
+              if (tagInput.trim()) {
+                e.preventDefault();
+                addTag(tagInput);
+              }
+            } else if (e.key === "Backspace" && !tagInput && tags.length > 0) {
+              setTags((prev) => prev.slice(0, -1));
+            }
+          }}
+        />
+        {(tags.length > 0 || suggestedTags.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tags.map((tag) => (
+              <Chip
+                key={tag}
+                size="small"
+                label={`#${tag}`}
+                onDelete={() => setTags((prev) => prev.filter((t) => t !== tag))}
+              />
+            ))}
+            {suggestedTags.map((t) => (
+              <Chip
+                key={`suggested-${t}`}
+                size="small"
+                variant="outlined"
+                label={`+ ${t}`}
+                aria-label={`Add tag ${t}`}
+                onClick={() => addTag(t)}
+              />
+            ))}
           </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        )}
+      </div>
+
+      {/* Attachments */}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          ref={audioInputRef}
+          type="file"
+          accept="audio/*"
+          className="hidden"
+          onChange={async (e) => {
+            const input = e.currentTarget;
+            const file = input.files?.[0];
+            if (!file) return;
+            const saved = await saveMediaBlob(file, file.name);
+            setAudioMediaId(saved.id);
+            toast("Audio attached", "success");
+            input.value = "";
+          }}
+        />
+        <Button
+          variant="outlined"
+          startIcon={<AudioFileIcon />}
+          onClick={() => audioInputRef.current?.click()}
+        >
+          {audioMediaId ? "Replace audio" : "Attach audio"}
+        </Button>
+        {audioMediaId && (
+          <div className="flex items-center gap-1">
+            <AudioAttachmentPlayer mediaId={audioMediaId} />
+            <IconButton
+              size="small"
+              onClick={() => setAudioMediaId(undefined)}
+              title="Remove audio"
+              aria-label="Remove audio"
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </div>
+        )}
+      </div>
+
+        <div className="flex flex-wrap gap-x-6">
+          <FormControlLabel
+            control={
+              <Switch
+                size="small"
+                checked={isStarred}
+                onChange={(e) => setIsStarred(e.target.checked)}
+              />
+            }
+            label="Starred"
+            slotProps={{ typography: { variant: "body2" } }}
+          />
+          {isEditMode && (
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={suspended}
+                  onChange={(e) => setSuspended(e.target.checked)}
+                />
+              }
+              label="Suspended"
+              slotProps={{ typography: { variant: "body2" } }}
+            />
+          )}
+        </div>
+      </Disclosure>
+
+      {error && <Alert severity="error">{error}</Alert>}
+    </AppDialog>
   );
 }

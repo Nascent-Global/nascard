@@ -25,7 +25,7 @@ export function parseSharedDeckJson(rawText: string): ParseSharedDeckResult {
     const where = first?.path.join(".") || "root";
     return {
       ok: false,
-      error: `Invalid shared deck format at "${where}": ${first?.message ?? "unknown error"}`,
+      error: `Invalid shared file at "${where}": ${first?.message ?? "unknown error"}`,
     };
   }
   return { ok: true, payload: parsed.data };
@@ -46,11 +46,11 @@ export function encodeSharedDeckToHash(payload: SharedDeckPayload): {
 export function decodeSharedDeckFromHash(hash: string): ParseSharedDeckResult {
   const cleaned = hash.replace(/^#/, "").trim();
   if (!cleaned) {
-    return { ok: false, error: "No shared deck data found in this link." };
+    return { ok: false, error: "No shared cards found in this link." };
   }
   const decompressed = decompressFromEncodedURIComponent(cleaned);
   if (!decompressed) {
-    return { ok: false, error: "Could not decompress shared deck link (it may be truncated)." };
+    return { ok: false, error: "Could not open this link (it may be truncated)." };
   }
   return parseSharedDeckJson(decompressed);
 }

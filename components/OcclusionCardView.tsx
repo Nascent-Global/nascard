@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Skeleton from "@mui/material/Skeleton";
 import { getMediaBlob } from "@/lib/db/database";
 import type { OcclusionData } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
@@ -17,13 +18,19 @@ export default function OcclusionCardView({
   className,
 }: OcclusionCardViewProps) {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
     let url: string | null = null;
     let cancelled = false;
+    setMissing(false);
 
     void getMediaBlob(occlusion.mediaId).then((asset) => {
-      if (cancelled || !asset) return;
+      if (cancelled) return;
+      if (!asset) {
+        setMissing(true);
+        return;
+      }
       url = URL.createObjectURL(asset.data);
       setImageUrl(url);
     });
@@ -34,11 +41,17 @@ export default function OcclusionCardView({
     };
   }, [occlusion.mediaId]);
 
+  if (missing) {
+    return (
+      <div className="rounded-xl bg-muted px-4 py-8 text-center text-xs text-muted-foreground">
+        Image not found
+      </div>
+    );
+  }
+
   if (!imageUrl) {
     return (
-      <div className="rounded-lg border border-border bg-muted/40 px-4 py-8 text-center text-xs text-muted-foreground">
-        Loading occlusion image…
-      </div>
+      <Skeleton variant="rounded" className="loading-placeholder mx-auto h-64 w-full max-w-lg" />
     );
   }
 
@@ -71,9 +84,9 @@ export default function OcclusionCardView({
             }}
             className={cn(
               "absolute flex items-center justify-center rounded-[2px] transition-all",
-              isActive && !revealed && "border-2 border-red-600 bg-amber-400 text-xs font-bold text-slate-900 shadow-sm",
-              isActive && revealed && "border-2 border-dashed border-emerald-500 bg-emerald-500/15",
-              !isActive && shouldHide && "border border-slate-700 bg-slate-800/90"
+              isActive && !revealed && "border-2 border-on-brand bg-brand text-xs font-bold text-on-brand",
+              isActive && revealed && "border-2 border-dashed border-good bg-good/15",
+              !isActive && shouldHide && "border border-brand/60 bg-on-brand/95"
             )}
           >
             {isActive && !revealed && (

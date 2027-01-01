@@ -1,36 +1,46 @@
 import type { Metadata, Viewport } from "next";
-import MenuBar from "@/components/Menubar";
-import Options from "@/components/Options";
+import { AppRouterCacheProvider } from "@mui/material-nextjs/v15-appRouter";
+import InitColorSchemeScript from "@mui/material/InitColorSchemeScript";
+import AppShell from "@/components/AppShell";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import ThemeProvider from "@/components/ThemeProvider";
 import ProfilePicker from "@/components/ProfilePicker";
 import CardEditorDialog from "@/components/CardEditorDialog";
-import CreateDeckDialog from "@/components/CreateDeckDialog";
-import DeckSettingsDialog from "@/components/DeckSettingsDialog";
+import CreateSubjectDialog from "@/components/CreateSubjectDialog";
 import ShareDeckDialog from "@/components/ShareDeckDialog";
 import CramDialog from "@/components/CramDialog";
 import CommandPalette from "@/components/CommandPalette";
 import ImageOcclusionDialog from "@/components/ImageOcclusionDialog";
 import ImportExportDialog from "@/components/ImportExportDialog";
 import PreferencesDialog from "@/components/PreferencesDialog";
+import AddFolderDialog from "@/components/AddFolderDialog";
+import DirectorySync from "@/components/DirectorySync";
+import SubjectOptionsDialog from "@/components/SubjectOptionsDialog";
 import AboutDialog from "@/components/AboutDialog";
-import MobileNav from "@/components/MobileNav";
 import Toaster from "@/components/Toaster";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/roboto-mono";
+import "@fontsource-variable/newsreader";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Nascard — Spaced Repetition Flashcards",
-  description: "Offline-first Anki-like flashcard app powered by IndexedDB, SM-2, FSRS, Markdown, and KaTeX.",
+  description: "Offline-first flashcards with spaced repetition.",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    // Keep favicon.ico in public/: Turbopack cannot decode the kit's file from app/
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/apple-touch-icon.png",
   },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f9f8f6" },
-    { media: "(prefers-color-scheme: dark)", color: "#121211" },
+    { media: "(prefers-color-scheme: light)", color: "#FAF9F6" },
+    { media: "(prefers-color-scheme: dark)", color: "#111113" },
   ],
 };
 
@@ -41,25 +51,28 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="flex min-h-screen flex-col bg-background text-foreground">
-        <MenuBar />
-        <ThemeProvider>
-          <Options />
-          <main className="flex flex-1 flex-col pb-16 sm:pb-0">{children}</main>
-          <MobileNav />
-          <ProfilePicker />
-          <CardEditorDialog />
-          <CreateDeckDialog />
-          <DeckSettingsDialog />
-          <ShareDeckDialog />
-          <CramDialog />
-          <CommandPalette />
-          <ImageOcclusionDialog />
-          <ImportExportDialog />
-          <PreferencesDialog />
-          <AboutDialog />
-          <Toaster />
-        </ThemeProvider>
+      <body>
+        <InitColorSchemeScript attribute="class" defaultMode="system" />
+        <AppRouterCacheProvider options={{ enableCssLayer: true }}>
+          <ThemeProvider>
+            <AppShell>{children}</AppShell>
+            <ProfilePicker />
+            <CardEditorDialog />
+            <CreateSubjectDialog />
+            <AddFolderDialog />
+            <SubjectOptionsDialog />
+            <DirectorySync />
+            <ShareDeckDialog />
+            <CramDialog />
+            <CommandPalette />
+            <ImageOcclusionDialog />
+            <ImportExportDialog />
+            <PreferencesDialog />
+            <AboutDialog />
+            <ConfirmDialog />
+            <Toaster />
+          </ThemeProvider>
+        </AppRouterCacheProvider>
       </body>
     </html>
   );

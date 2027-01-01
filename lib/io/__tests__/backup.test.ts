@@ -1,5 +1,6 @@
+import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import { formatBackupFilename, parseBackupJson } from "../backup";
+import { buildBackupZip, formatBackupFilename, parseBackupJson, parseBackupZip } from "../backup";
 
 describe("JSON backup utilities", () => {
   it("validates a well-formed v1 backup payload", () => {
@@ -55,6 +56,7 @@ describe("JSON backup utilities", () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.payload.cards).toHaveLength(1);
+      expect(res.media).toBeNull();
     }
   });
 
@@ -69,6 +71,52 @@ describe("JSON backup utilities", () => {
   });
 
   it("formats dated backup filenames", () => {
-    expect(formatBackupFilename(new Date(2026, 0, 5))).toBe("nascard-backup-2026-01-05.json");
+    expect(formatBackupFilename(new Date(2026, 0, 5))).toBe("nascard-backup-2026-01-05.zip");
+  });
+});
+
+describe("zip backup", () => {
+  const payload = {
+    version: 1 as const,
+    app: "nascard" as const,
+    exportedAt: "2026-12-28T00:00:00.000Z",
+    profiles: [],
+    decks: [],
+    cards: [],
+    reviews: [],
+    savedPresets: [],
+  };
+  const bytes = new Uint8Array([0, 255, 137, 80, 78, 71]);
+  const image = {
+    id: "img-1",
+    name: "photo.png",
+    mimeType: "image/png",
+    data: new Blob([bytes], { type: "image/png" }),
+    createdAt: 5,
+  };
+
+  it("keeps images and audio byte for byte", async () => {
+    const res = await parseBackupZip(await buildBackupZip(payload, [image]));
+    if (!res.ok || !res.media) throw new Error("expected a backup with media");
+    expect(res.missingMedia).toBe(0);
+    expect(res.media).toHaveLength(1);
+    expect(res.media[0]).toMatchObject({ id: "img-1", name: "photo.png", createdAt: 5 });
+    expect(res.media[0].data.type).toBe("image/png");
+    expect(new Uint8Array(await res.media[0].data.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("reports files missing from the zip", async () => {
+    const zip = await JSZip.loadAsync(
+      await (await buildBackupZip(payload, [image])).arrayBuffer()
+    );
+    zip.remove("media/img-1");
+    const res = await parseBackupZip(new Blob([await zip.generateAsync({ type: "arraybuffer" })]));
+    expect(res).toMatchObject({ ok: true, media: [], missingMedia: 1 });
+  });
+
+  it("rejects damaged and unrelated files", async () => {
+    expect((await parseBackupZip(new Blob(["nope"]))).ok).toBe(false);
+    const other = await new JSZip().file("a.txt", "a").generateAsync({ type: "arraybuffer" });
+    expect((await parseBackupZip(new Blob([other]))).ok).toBe(false);
   });
 });

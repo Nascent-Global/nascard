@@ -2,41 +2,45 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
-import {
-  ArrowLeft,
-  Ban,
-  CheckCircle2,
-  Clock,
-  Pencil,
-  Plus,
-  Search,
-  Star,
-  Undo2,
-  Volume2,
-  Zap,
-} from "lucide-react";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { useRouter, useSearchParams } from "next/navigation";
+import Button from "@mui/material/Button";
+import ButtonBase from "@mui/material/ButtonBase";
+import Divider from "@mui/material/Divider";
+import IconButton from "@mui/material/IconButton";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
+import LinearProgress from "@mui/material/LinearProgress";
+import Paper from "@mui/material/Paper";
+import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
+import AddIcon from "@mui/icons-material/Add";
+import CloseIcon from "@mui/icons-material/Close";
+import EditIcon from "@mui/icons-material/EditOutlined";
+import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
+import StarIcon from "@mui/icons-material/Star";
+import UndoIcon from "@mui/icons-material/Undo";
+import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
+import { Kbd, PageMessage, Tag } from "./common";
+import { SessionSkeleton } from "./skeletons";
+import SessionComplete from "./SessionComplete";
 import MarkdownContent from "./MarkdownContent";
 import OcclusionCardView from "./OcclusionCardView";
 import AudioAttachmentPlayer from "./AudioAttachmentPlayer";
-import { db, recordReview, undoReview, updateCard } from "@/lib/db/database";
+import { recordReview, undoReview, updateCard } from "@/lib/db/database";
 import type { Card, Rating } from "@/lib/db/types";
-import {
-  computeDeckCounts,
-  getStudyDayStart,
-  pickNextCard,
-  previewIntervals,
-} from "@/lib/srs/sm2";
+import { computeDeckCounts, getStudyDayStart, pickNextCard, previewIntervals } from "@/lib/srs/sm2";
 import { renderClozeText } from "@/lib/srs/cloze";
+import { readsBetterLeftAligned } from "@/lib/srs/cardLayout";
 import { diffTypedAnswer } from "@/lib/srs/diff";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";
 import { isTtsSupported, speakText, stopSpeaking } from "@/lib/media/tts";
 import { useAppStore } from "@/store/appStore";
 import { useActiveProfile } from "./logic/useActiveProfile";
-import { isTypingTarget } from "./logic/handleKeyboard";
+import { isActivatable, isTypingTarget } from "./logic/handleKeyboard";
+import { useProfileRows } from "./logic/useProfileRows";
+import { useSessionExit } from "./logic/useSessionExit";
+import { useFocusRecovery } from "./logic/useFocusRecovery";
 import { cn } from "@/lib/utils";
 
 interface UndoEntry {
@@ -44,7 +48,15 @@ interface UndoEntry {
   reviewLogId: string;
 }
 
+/** Each deck or custom study link is a new session, with its own progress and undo history */
 export default function StudySession() {
+  const searchParams = useSearchParams();
+  return <Session key={searchParams.toString()} />;
+}
+
+function Session() {
+  const router = useRouter();
+  const exit = useSessionExit();
   const searchParams = useSearchParams();
   const deckId = searchParams.get("deckId");
   const mode = searchParams.get("mode");
@@ -80,9 +92,14 @@ export default function StudySession() {
   // Cram queue stores ordered card IDs so cram never mutates SM-2 scheduling
   const [cramQueue, setCramQueue] = useState<string[] | null>(null);
   const [typedAnswer, setTypedAnswer] = useState("");
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [swipeHint, setSwipeHint] = useState<"again" | "good" | "easy" | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const cardStartedAtRef = useRef<number>(Date.now());
+  const sessionRef = useRef<HTMLDivElement>(null);
+  const cardScrollRef = useRef<HTMLDivElement>(null);
+  /** The main action of the current step: show the answer, rate it Good, or leave */
+  const mainActionRef = useRef<HTMLButtonElement & HTMLAnchorElement>(null);
 
   const scheduleOptions = useMemo(
     () => ({
@@ -98,41 +115,32 @@ export default function StudySession() {
       profile?.enableFuzz,
       profile?.leechThreshold,
       profile?.leechAction,
-    ]
+    ],
   );
 
-  const anyDialogOpen =
-    isCardDialogOpen || isPreferencesOpen || isImportExportOpen || isAboutOpen;
+  const anyDialogOpen = isCardDialogOpen || isPreferencesOpen || isImportExportOpen || isAboutOpen;
 
-  const data = useLiveQuery(async () => {
-    if (!profile) return null;
+  // Changes after every rating, but only the rated card is read again
+  const rows = useProfileRows(profile?.id);
+  const data = useMemo(() => {
+    if (!profile || !rows) return undefined;
     if (!deckId && !isCramMode) return null;
 
-    const allDecks = await db.decks.where("profileId").equals(profile.id).toArray();
-    const rootDeck = deckId ? allDecks.find((d) => d.id === deckId) : undefined;
+    const rootDeck = deckId ? rows.decks.find((d) => d.id === deckId) : undefined;
+    if (deckId && !rootDeck) return { deck: undefined, cards: [], reviewsToday: [] };
 
-    if (deckId && !rootDeck) {
-      return { deck: undefined, cards: [], reviewsToday: [] };
-    }
-
-    const scopeDeckIds = rootDeck
-      ? getDeckAndDescendantIds(allDecks, rootDeck.id)
-      : allDecks.map((d) => d.id);
-
-    const [allProfileCards, allProfileReviews] = await Promise.all([
-      db.cards.where("profileId").equals(profile.id).toArray(),
-      db.reviews.where("profileId").equals(profile.id).toArray(),
-    ]);
-
-    const scopeSet = new Set(scopeDeckIds);
-    const cards = allProfileCards.filter((c) => scopeSet.has(c.deckId));
-    const dayStart = getStudyDayStart(Date.now(), profile.dayRolloverHour);
-    const reviewsToday = allProfileReviews.filter(
-      (r) => scopeSet.has(r.deckId) && r.reviewedAt >= dayStart
+    const scope = new Set(
+      rootDeck ? getDeckAndDescendantIds(rows.decks, rootDeck.id) : rows.decks.map((d) => d.id),
     );
-
-    return { deck: rootDeck, cards, reviewsToday };
-  }, [deckId, isCramMode, profile]);
+    const dayStart = getStudyDayStart(Date.now(), profile.dayRolloverHour);
+    return {
+      deck: rootDeck,
+      cards: rows.cards.filter((c) => scope.has(c.deckId)),
+      reviewsToday: rows.recentReviews.filter(
+        (r) => r.reviewedAt >= dayStart && scope.has(r.deckId),
+      ),
+    };
+  }, [deckId, isCramMode, profile, rows]);
 
   // Initialize cram queue once data loads
   useEffect(() => {
@@ -174,8 +182,7 @@ export default function StudySession() {
     }
     const candidates = pendingAdvance
       ? data.cards.filter(
-          (c) =>
-            !(c.id === pendingAdvance.cardId && c.updatedAt === pendingAdvance.oldUpdatedAt)
+          (c) => !(c.id === pendingAdvance.cardId && c.updatedAt === pendingAdvance.oldUpdatedAt),
         )
       : data.cards;
     return pickNextCard(candidates, data.reviewsToday, profile, data.deck);
@@ -234,7 +241,7 @@ export default function StudySession() {
             desiredRetention: scheduleOptions.desiredRetention,
           })
         : null,
-    [activeCard, isCramMode, scheduleOptions.scheduler, scheduleOptions.desiredRetention]
+    [activeCard, isCramMode, scheduleOptions.scheduler, scheduleOptions.desiredRetention],
   );
 
   const handleRate = useCallback(
@@ -276,13 +283,10 @@ export default function StudySession() {
             leechSuspended
               ? "Leech detected — card tagged #leech & auto-suspended"
               : "Leech detected — card tagged #leech (consider rewriting)",
-            "error"
+            "error",
           );
         }
-        setUndoStack((prev) => [
-          ...prev.slice(-24),
-          { previousCard, reviewLogId: reviewLog.id },
-        ]);
+        setUndoStack((prev) => [...prev.slice(-24), { previousCard, reviewLogId: reviewLog.id }]);
         setSessionReviewed((n) => n + 1);
         if (rating >= 2) setSessionPassed((n) => n + 1);
         setSessionTotalMs((ms) => ms + elapsedMs);
@@ -296,7 +300,7 @@ export default function StudySession() {
         setIsRating(false);
       }
     },
-    [activeCard, isRating, isCramMode, scheduleOptions, toast]
+    [activeCard, isRating, isCramMode, scheduleOptions, toast],
   );
 
   const handleUndo = useCallback(async () => {
@@ -330,6 +334,20 @@ export default function StudySession() {
     toast("Card suspended (un-suspend in Browse)", "info");
   }, [activeCard, isCramMode, toast]);
 
+  // Right after a rating there can be no card for a moment, until the saved review comes back
+  const isComplete =
+    Boolean(data) &&
+    !activeCard &&
+    !pendingAdvance &&
+    !isRating &&
+    (!isCramMode || cramQueue !== null);
+
+  useFocusRecovery(
+    sessionRef,
+    mainActionRef,
+    `${isComplete ? "complete" : "studying"}-${activeCard?.id ?? "none"}-${revealed}-${sessionReviewed}`,
+  );
+
   // Study keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -344,11 +362,33 @@ export default function StudySession() {
         return;
       }
 
-      if (isCtrl || e.altKey || !activeCard) return;
+      if (isCtrl || e.altKey) return;
 
-      if (!revealed && (e.code === "Space" || e.key === "Enter")) {
+      // Full screen has its own use for Escape
+      if (e.key === "Escape" && !e.repeat && !document.fullscreenElement) {
         e.preventDefault();
-        setRevealed(true);
+        router.push(exit.href);
+        return;
+      }
+
+      if (!activeCard) return;
+
+      if (e.code === "Space" || e.key === "Enter") {
+        if (e.repeat) {
+          // Holding the key must not run through the cards
+          e.preventDefault();
+        } else if (!revealed && !isActivatable(e.target)) {
+          e.preventDefault();
+          setRevealed(true);
+        }
+        return;
+      }
+
+      const scrollBy = { ArrowDown: 0.2, ArrowUp: -0.2, PageDown: 0.9, PageUp: -0.9 }[e.key];
+      if (scrollBy !== undefined && !(e.target instanceof HTMLMediaElement)) {
+        const card = cardScrollRef.current;
+        e.preventDefault();
+        card?.scrollBy({ top: card.clientHeight * scrollBy });
         return;
       }
 
@@ -400,46 +440,80 @@ export default function StudySession() {
     handleToggleStar,
     handleSuspend,
     openEditCard,
+    router,
+    exit.href,
   ]);
 
+  const backButton = (
+    <Button ref={mainActionRef} variant="contained" component={Link} href={exit.href}>
+      {exit.label}
+    </Button>
+  );
+
   if (!deckId && !isCramMode) {
-    return (
-      <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">
-        <p className="text-muted-foreground">No deck selected.</p>
-        <Button asChild>
-          <Link href="/">Back to Decks</Link>
-        </Button>
-      </div>
-    );
+    return <PageMessage title="No subject selected" action={backButton} />;
   }
 
   if (data === null || data === undefined) {
-    return (
-      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Loading study session…
-      </div>
-    );
+    return <SessionSkeleton />;
   }
 
   if (deckId && !data.deck) {
     return (
-      <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">
-        <h2 className="text-lg font-semibold">Deck not found</h2>
-        <p className="text-sm text-muted-foreground">
-          This deck may have been deleted or belongs to a different profile.
-        </p>
-        <Button asChild>
-          <Link href="/">Back to Decks</Link>
-        </Button>
-      </div>
+      <PageMessage title="Subject not found" action={backButton}>
+        This deck may have been deleted or belongs to a different profile.
+      </PageMessage>
     );
   }
 
+  const selectAction = (action: () => void) => {
+    setMenuAnchor(null);
+    // Let the menu hand focus back first, or it steals it from the dialog being opened
+    setTimeout(action, 0);
+  };
+
   const headerTitle = isCramMode
     ? data.deck
-      ? `Cram: ${data.deck.title}`
-      : "Custom Study / Cram"
-    : data.deck?.title ?? "Study";
+      ? data.deck.title
+      : "Custom study"
+    : (data.deck?.title ?? "Study");
+
+  if (isComplete && data.deck && data.cards.length === 0) {
+    return (
+      <PageMessage
+        title="No cards yet"
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button component={Link} href={exit.href}>
+              {exit.label}
+            </Button>
+            <Button
+              ref={mainActionRef}
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => openAddCard(data.deck!.id)}
+            >
+              Add cards
+            </Button>
+          </div>
+        }
+      />
+    );
+  }
+
+  if (isComplete) {
+    return (
+      <SessionComplete
+        deckTitle={headerTitle}
+        isCram={isCramMode}
+        reviewed={sessionReviewed}
+        passed={sessionPassed}
+        totalMs={sessionTotalMs}
+        onUndo={!isCramMode && undoStack.length > 0 ? () => void handleUndo() : undefined}
+        mainActionRef={mainActionRef}
+      />
+    );
+  }
 
   const isCloze = activeCard?.cardType === "cloze";
   const clozeIdx = activeCard?.clozeIndex ?? 1;
@@ -454,6 +528,23 @@ export default function StudySession() {
       : activeCard.answer
     : "";
 
+  // Both sides together: a centered question above a left-aligned answer looks broken
+  const alignment =
+    readsBetterLeftAligned(activeCard?.question ?? "") ||
+    readsBetterLeftAligned(activeCard?.answer ?? "")
+      ? "text-left"
+      : "text-center";
+
+  const remaining = isCramMode
+    ? (cramQueue?.length ?? 0)
+    : counts
+      ? counts.newCount + counts.learnCount + counts.dueCount
+      : 0;
+  const progressPct =
+    sessionReviewed + remaining > 0
+      ? Math.round((sessionReviewed / (sessionReviewed + remaining)) * 100)
+      : 0;
+
   const ratingButtons: Array<{
     rating: Rating;
     label: string;
@@ -464,169 +555,102 @@ export default function StudySession() {
       rating: 1,
       label: "Again",
       cramHint: "Repeat",
-      className:
-        "border-red-500/40 bg-red-500/10 text-red-600 hover:bg-red-500/20 dark:text-red-400",
+      className: "bg-again/10 text-again hover:bg-again/16 border-again/25",
     },
     {
       rating: 2,
       label: "Hard",
       cramHint: "Done",
-      className:
-        "border-amber-500/40 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400",
+      className: "bg-hard/10 text-hard hover:bg-hard/16 border-hard/25",
     },
     {
       rating: 3,
       label: "Good",
       cramHint: "Done",
-      className:
-        "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400",
+      className: "bg-good/10 text-good hover:bg-good/16 border-good/25",
     },
     {
       rating: 4,
       label: "Easy",
       cramHint: "Done",
-      className:
-        "border-blue-500/40 bg-blue-500/10 text-blue-700 hover:bg-blue-500/20 dark:text-blue-400",
+      className: "bg-easy/10 text-easy hover:bg-easy/16 border-easy/25",
     },
   ];
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-6rem)] min-h-0 w-full max-w-3xl flex-col px-4 py-4">
-      {/* Header bar */}
-      <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="sm" asChild className="px-2">
-            <Link href="/" title="Back to Decks">
-              <ArrowLeft className="size-4" />
-            </Link>
-          </Button>
-          {isCramMode && <Zap className="size-4 shrink-0 text-amber-500" />}
-          <h1 className="truncate text-base font-semibold sm:text-lg">{headerTitle}</h1>
+    <div
+      ref={sessionRef}
+      className="mx-auto flex h-full min-h-0 w-full max-w-[53rem] flex-col gap-4 px-4 py-3 sm:px-6 sm:py-5"
+    >
+      <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <IconButton
+          component={Link}
+          href={exit.href}
+          aria-label={exit.label}
+          title={`${exit.label} (Esc)`}
+          edge="start"
+          className="justify-self-start"
+        >
+          <CloseIcon />
+        </IconButton>
+        <div className="min-w-0 text-center">
+          <Typography variant="h3" component="h1" noWrap>
+            {headerTitle}
+          </Typography>
+          {isCramMode && data.deck && <p className="text-xs text-muted-foreground">Custom study</p>}
         </div>
-
-        <div className="flex items-center gap-3">
-          {isCramMode ? (
-            <div className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
-              {cramQueue?.length ?? 0} left
-            </div>
-          ) : (
-            counts && (
-              <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold tabular-nums">
-                <span
-                  className={cn(
-                    "text-count-new",
-                    activeCard?.state === "new" && "underline underline-offset-4"
-                  )}
-                >
-                  {counts.newCount}
-                </span>
-                <span className="text-muted-foreground/40">·</span>
-                <span
-                  className={cn(
-                    "text-count-learn",
-                    (activeCard?.state === "learning" || activeCard?.state === "relearning") &&
-                      "underline underline-offset-4"
-                  )}
-                >
-                  {counts.learnCount}
-                </span>
-                <span className="text-muted-foreground/40">·</span>
-                <span
-                  className={cn(
-                    "text-count-due",
-                    activeCard?.state === "review" && "underline underline-offset-4"
-                  )}
-                >
-                  {counts.dueCount}
-                </span>
-              </div>
-            )
-          )}
-
+        <div className="flex items-center justify-self-end">
           {showAnswerTimer && activeCard && (
-            <span className="hidden items-center gap-1 text-xs text-muted-foreground tabular-nums sm:inline-flex">
-              <Clock className="size-3.5" />
+            <span className="mr-2 hidden text-sm text-muted-foreground tabular-nums sm:inline">
               {elapsedSec}s
             </span>
           )}
-        </div>
-      </div>
-
-      {/* Main Card Area or Completion State */}
-      {!activeCard ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 rounded-2xl border border-border bg-card p-8 text-center shadow-xs">
-          <div className="flex size-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="size-8" />
-          </div>
-          <div className="flex flex-col gap-1">
-            <h2 className="text-xl font-bold">
-              {isCramMode
-                ? "Cram session complete!"
-                : data.cards.length === 0
-                  ? "This deck has no cards yet"
-                  : "You're all caught up!"}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {isCramMode
-                ? "Your regular SM-2 schedule was left untouched."
-                : data.cards.length === 0
-                  ? "Add flashcards to begin studying."
-                  : "No new, learning, or due cards remain for today."}
-            </p>
-          </div>
-
-          {sessionReviewed > 0 && (
-            <div className="grid grid-cols-3 gap-4 rounded-lg border border-border bg-muted/40 px-6 py-4 text-center">
-              <div>
-                <div className="text-xl font-bold tabular-nums">{sessionReviewed}</div>
-                <div className="text-xs text-muted-foreground">Reviewed</div>
-              </div>
-              <div>
-                <div className="text-xl font-bold tabular-nums">
-                  {Math.round((sessionPassed / sessionReviewed) * 100)}%
-                </div>
-                <div className="text-xs text-muted-foreground">Recall</div>
-              </div>
-              <div>
-                <div className="text-xl font-bold tabular-nums">
-                  {Math.max(1, Math.round(sessionTotalMs / 1000 / 60))}m
-                </div>
-                <div className="text-xs text-muted-foreground">Time</div>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap justify-center gap-2">
-            {data.deck && (
-              <Button onClick={() => openAddCard(data.deck!.id)}>
-                <Plus className="size-4" /> Add Cards
-              </Button>
-            )}
-            <Button variant="outline" asChild>
-              <Link
-                href={
-                  data.deck
-                    ? `/browse?deckId=${encodeURIComponent(data.deck.id)}`
-                    : "/browse"
-                }
+          {activeCard && (
+            <>
+              <IconButton
+                onClick={(e) => setMenuAnchor(e.currentTarget)}
+                aria-haspopup="menu"
+                aria-expanded={menuAnchor !== null}
+                aria-label="Card actions"
+                edge="end"
               >
-                <Search className="size-4" /> Browse Cards
-              </Link>
-            </Button>
-            <Button variant="secondary" asChild>
-              <Link href="/">Back to Decks</Link>
-            </Button>
-          </div>
+                <MoreHorizIcon />
+              </IconButton>
+              <Menu
+                anchorEl={menuAnchor}
+                open={menuAnchor !== null}
+                onClose={() => setMenuAnchor(null)}
+              >
+                <MenuItem onClick={() => selectAction(() => void handleSuspend())}>
+                  Suspend card
+                </MenuItem>
+              </Menu>
+            </>
+          )}
         </div>
-      ) : (
+      </header>
+
+      {activeCard && (
+        <div className="flex shrink-0 items-center gap-3">
+          <LinearProgress
+            variant="determinate"
+            value={progressPct}
+            aria-label="Session progress"
+            className="flex-1"
+          />
+          <span className="text-sm text-muted-foreground tabular-nums">{remaining} left</span>
+        </div>
+      )}
+
+      {activeCard && (
         <>
-          <div
+          <Paper
+            variant="outlined"
             className={cn(
-              "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card shadow-sm transition-colors",
-              swipeHint === "again" && "border-red-500/60",
-              swipeHint === "good" && "border-emerald-500/60",
-              swipeHint === "easy" && "border-blue-500/60",
-              !swipeHint && "border-border"
+              "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl transition-colors",
+              swipeHint === "again" && "border-again",
+              swipeHint === "good" && "border-good",
+              swipeHint === "easy" && "border-easy",
             )}
             onTouchStart={(e) => {
               const t = e.touches[0];
@@ -665,116 +689,76 @@ export default function StudySession() {
             {swipeHint && (
               <div
                 className={cn(
-                  "pointer-events-none absolute top-11 left-1/2 z-10 -translate-x-1/2 rounded-full px-3 py-0.5 text-xs font-semibold uppercase tracking-wide shadow-sm",
-                  swipeHint === "again" && "bg-red-500 text-white",
-                  swipeHint === "good" && "bg-emerald-500 text-white",
-                  swipeHint === "easy" && "bg-blue-500 text-white"
+                  "pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-full px-4 py-1 text-sm font-medium text-background capitalize",
+                  swipeHint === "again" && "bg-again",
+                  swipeHint === "good" && "bg-good",
+                  swipeHint === "easy" && "bg-easy",
                 )}
               >
                 {swipeHint}
               </div>
             )}
 
-            {/* Card meta toolbar */}
-            <div className="flex shrink-0 items-center justify-between border-b border-border/70 px-4 py-2 text-xs text-muted-foreground">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded bg-muted px-1.5 py-0.5 font-medium capitalize text-foreground/80">
-                  {isCramMode ? "cram" : activeCard.state}
-                </span>
-                {!isCramMode && scheduleOptions.scheduler === "fsrs" && (
-                  <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-medium text-cyan-700 dark:text-cyan-300">
-                    FSRS
-                  </span>
-                )}
-                {isCloze && (
-                  <span className="rounded bg-purple-500/15 px-1.5 py-0.5 font-medium text-purple-700 dark:text-purple-300">
-                    cloze c{clozeIdx}
-                  </span>
-                )}
-                {activeCard.cardType === "type" && (
-                  <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
-                    type-in
-                  </span>
-                )}
-                {activeCard.cardType === "occlusion" && (
-                  <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-700 dark:text-rose-300">
-                    occlusion
-                  </span>
-                )}
-                {activeCard.tags.slice(0, 4).map((t) => (
-                  <span key={t} className="rounded bg-secondary px-1.5 py-0.5">
+            <div className="flex shrink-0 items-center justify-between gap-3 pt-3 pr-3 pl-5">
+              <div className="flex min-w-0 flex-wrap gap-1 overflow-hidden">
+                {activeCard.tags.slice(0, 3).map((t) => (
+                  <Tag key={t} className="text-muted-foreground">
                     #{t}
-                  </span>
+                  </Tag>
                 ))}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0">
                 {isTtsSupported() && (
-                  <button
-                    type="button"
+                  <IconButton
+                    size="small"
                     onClick={() =>
                       speakText(
-                        revealed
-                          ? activeCard.answer || activeCard.question
-                          : activeCard.question
+                        revealed ? activeCard.answer || activeCard.question : activeCard.question,
                       )
                     }
                     title="Read aloud (V)"
-                    className="rounded p-1.5 hover:bg-accent hover:text-foreground cursor-pointer"
+                    aria-label="Read aloud"
                   >
-                    <Volume2 className="size-3.5" />
-                  </button>
+                    <VolumeUpIcon fontSize="small" />
+                  </IconButton>
                 )}
-                <button
-                  type="button"
+                <IconButton
+                  size="small"
                   onClick={() => void handleToggleStar()}
                   title="Star card (*)"
-                  className={cn(
-                    "rounded p-1.5 hover:bg-accent cursor-pointer",
-                    activeCard.isStarred && "text-amber-500"
+                  aria-label="Star card"
+                  aria-pressed={activeCard.isStarred}
+                >
+                  {activeCard.isStarred ? (
+                    <StarIcon fontSize="small" className="text-hard" />
+                  ) : (
+                    <StarBorderIcon fontSize="small" />
                   )}
-                >
-                  <Star className={cn("size-3.5", activeCard.isStarred && "fill-current")} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openEditCard(activeCard.id)}
-                  title="Edit card (E)"
-                  className="rounded p-1.5 hover:bg-accent hover:text-foreground cursor-pointer"
-                >
-                  <Pencil className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSuspend()}
-                  title="Suspend card (S)"
-                  className="rounded p-1.5 hover:bg-accent hover:text-foreground cursor-pointer"
-                >
-                  <Ban className="size-3.5" />
-                </button>
-                {!isCramMode && (
-                  <button
-                    type="button"
-                    disabled={undoStack.length === 0}
-                    onClick={() => void handleUndo()}
-                    title="Undo last review (Ctrl+Z)"
-                    className="rounded p-1.5 hover:bg-accent hover:text-foreground disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Undo2 className="size-3.5" />
-                  </button>
-                )}
+                </IconButton>
               </div>
             </div>
 
             {/* Front & Back */}
             <div
-              className="flex min-h-0 flex-1 flex-col justify-start gap-5 overflow-y-auto px-6 py-6 sm:px-10"
+              ref={cardScrollRef}
+              className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-5 py-6 sm:px-12 sm:pb-10 [&>:first-child]:mt-auto [&>:last-child]:mb-auto"
               onClick={(e) => {
                 if (!revealed && activeCard.cardType !== "type" && !isTypingTarget(e.target)) {
                   setRevealed(true);
                 }
               }}
             >
-              <div className="text-center text-lg sm:text-xl">
+              <div
+                className={cn(
+                  alignment,
+                  alignment === "text-center"
+                    ? "text-xl font-semibold tracking-tight sm:text-[1.75rem] sm:leading-snug"
+                    : cn(
+                        "text-lg",
+                        !readsBetterLeftAligned(activeCard.question) && "font-semibold"
+                      )
+                )}
+              >
                 <MarkdownContent content={revealed && isCloze ? backMainContent : frontContent} />
               </div>
 
@@ -797,60 +781,67 @@ export default function StudySession() {
                   }}
                   className="mx-auto flex w-full max-w-md flex-col gap-2"
                 >
-                  <Input
+                  <TextField
+                    label="Your answer"
                     value={typedAnswer}
                     onChange={(e) => setTypedAnswer(e.target.value)}
-                    placeholder="Type your answer and press Enter…"
+                    onKeyDown={(e) => {
+                      // Leaves the field, so the card shortcuts work again
+                      if (e.key === "Escape") (e.target as HTMLElement).blur();
+                    }}
                     autoFocus
-                    className="text-center font-mono text-base"
+                    autoComplete="off"
+                    slotProps={{ htmlInput: { className: "font-mono" } }}
                   />
                 </form>
               )}
 
               {/* Character diff for type-in cards after reveal */}
-              {activeCard.cardType === "type" && revealed && (() => {
-                const diff = diffTypedAnswer(typedAnswer, activeCard.answer);
-                return (
-                  <div className="mx-auto flex w-full max-w-lg flex-col gap-2 rounded-lg border border-border bg-muted/40 p-4 text-center">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      {diff.exactMatch ? (
-                        <span className="text-emerald-600 dark:text-emerald-400">
-                          Exact match!
-                        </span>
-                      ) : diff.normalizedMatch ? (
-                        <span className="text-emerald-600 dark:text-emerald-400">
-                          Match (case/spacing differs)
-                        </span>
-                      ) : (
-                        <span className="text-amber-600 dark:text-amber-400">
-                          Answer Comparison
-                        </span>
-                      )}
+              {activeCard.cardType === "type" &&
+                revealed &&
+                (() => {
+                  const diff = diffTypedAnswer(typedAnswer, activeCard.answer);
+                  return (
+                    <div className="mx-auto flex w-full max-w-lg flex-col gap-2 rounded-xl bg-muted p-4 text-center">
+                      <div className="text-sm font-medium">
+                        {diff.exactMatch ? (
+                          <span className="text-good">Exact match!</span>
+                        ) : diff.normalizedMatch ? (
+                          <span className="text-good">Match (case/spacing differs)</span>
+                        ) : (
+                          <span className="text-hard">Answer comparison</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center font-mono text-base break-all">
+                        {diff.segments.map((seg, i) => (
+                          <span
+                            key={i}
+                            className={cn(
+                              seg.status === "equal" && "text-good",
+                              seg.status === "extra" &&
+                                "rounded bg-again/15 px-0.5 text-again line-through",
+                              seg.status === "missing" &&
+                                "rounded bg-hard/15 px-0.5 text-hard underline",
+                            )}
+                          >
+                            {seg.text}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center font-mono text-base break-all">
-                      {diff.segments.map((seg, i) => (
-                        <span
-                          key={i}
-                          className={cn(
-                            seg.status === "equal" && "text-emerald-700 dark:text-emerald-400",
-                            seg.status === "extra" &&
-                              "bg-red-500/20 text-red-600 line-through dark:text-red-400 rounded px-0.5",
-                            seg.status === "missing" &&
-                              "bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded px-0.5 underline"
-                          )}
-                        >
-                          {seg.text}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
 
               {revealed && !isCloze && (
                 <>
-                  <hr className="border-border" />
-                  <div className="text-center text-base sm:text-lg">
+                  <Divider />
+                  <div
+                    className={cn(
+                      alignment,
+                      "text-lg",
+                      alignment === "text-center" && "sm:text-xl",
+                    )}
+                  >
                     <MarkdownContent content={activeCard.answer} />
                   </div>
                 </>
@@ -858,56 +849,77 @@ export default function StudySession() {
 
               {revealed && isCloze && activeCard.answer.trim() && (
                 <>
-                  <hr className="border-border" />
-                  <div className="text-center text-sm text-muted-foreground">
+                  <Divider />
+                  <div className={cn(alignment, "text-base text-muted-foreground")}>
                     <MarkdownContent content={activeCard.answer} />
                   </div>
                 </>
               )}
             </div>
-          </div>
+          </Paper>
 
           {/* Bottom Rating Bar */}
-          <div className="mt-3 shrink-0">
+          <div className="shrink-0">
             {!revealed ? (
               <Button
-                size="lg"
-                className="h-12 w-full text-base font-semibold"
+                ref={activeCard.cardType === "type" ? undefined : mainActionRef}
+                variant="contained"
+                size="large"
+                fullWidth
+                className="h-14 text-base"
                 onClick={() => setRevealed(true)}
               >
-                Show Answer
-                {showKeyboardHints && (
-                  <kbd className="ml-2 rounded border border-primary-foreground/30 px-1.5 py-0.5 font-mono text-xs font-normal opacity-80">
-                    Space
-                  </kbd>
-                )}
+                Show answer
+                {showKeyboardHints && <Kbd className="ml-3 hidden sm:inline">Space</Kbd>}
               </Button>
             ) : (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-4 gap-2">
                 {ratingButtons.map(({ rating, label, cramHint, className }) => (
-                  <button
+                  <ButtonBase
                     key={rating}
-                    type="button"
+                    ref={rating === 3 ? mainActionRef : undefined}
                     disabled={isRating}
                     onClick={() => void handleRate(rating)}
                     className={cn(
-                      "flex flex-col items-center justify-center rounded-lg border px-3 py-2.5 font-semibold transition-colors cursor-pointer disabled:opacity-50",
-                      className
+                      "flex h-16 flex-col rounded-lg border font-medium transition-colors disabled:opacity-50",
+                      className,
                     )}
                   >
-                    <span className="text-xs font-medium opacity-80 tabular-nums">
+                    <span className="flex items-center gap-2">
+                      {label}
+                      {showKeyboardHints && <Kbd className="hidden sm:inline">{rating}</Kbd>}
+                    </span>
+                    <span className="text-xs tabular-nums">
                       {isCramMode ? cramHint : previews?.[rating]}
                     </span>
-                    <span className="text-sm">{label}</span>
-                    {showKeyboardHints && (
-                      <kbd className="mt-0.5 rounded border border-current/25 px-1 font-mono text-[10px] opacity-60">
-                        {rating}
-                      </kbd>
-                    )}
-                  </button>
+                  </ButtonBase>
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="-mt-2 flex shrink-0 justify-center gap-1">
+            {!isCramMode && (
+              <Button
+                size="small"
+                color="secondary"
+                startIcon={<UndoIcon />}
+                disabled={undoStack.length === 0}
+                onClick={() => void handleUndo()}
+                title="Undo last review (Ctrl+Z)"
+              >
+                Undo
+              </Button>
+            )}
+            <Button
+              size="small"
+              color="secondary"
+              startIcon={<EditIcon />}
+              onClick={() => openEditCard(activeCard.id)}
+              title="Edit card (E)"
+            >
+              Edit
+            </Button>
           </div>
         </>
       )}

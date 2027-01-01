@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 export type ThemeMode = "light" | "dark" | "system";
-export type ImportExportTab = "backup" | "deck-json" | "apkg" | "csv-import" | "csv-export";
+export type ImportExportTab = "import" | "export";
 
 export interface ToastMessage {
   id: string;
@@ -18,6 +18,13 @@ interface AppState {
   showAnswerTimer: boolean;
   showKeyboardHints: boolean;
   collapsedDeckPaths: string[];
+  sidebarCollapsed: boolean;
+  /** Width of the card details panel in Browse, in rem */
+  detailsWidth: number;
+  /** When the newest backup was made, or null if there is none */
+  lastBackupAt: number | null;
+  /** The backup reminder stays hidden until then */
+  backupReminderSnoozedUntil: number;
 
   setActiveProfileId: (id: string | null) => void;
   setTheme: (theme: ThemeMode) => void;
@@ -28,6 +35,10 @@ interface AppState {
   setShowAnswerTimer: (show: boolean) => void;
   setShowKeyboardHints: (show: boolean) => void;
   toggleDeckCollapsed: (path: string) => void;
+  toggleSidebar: () => void;
+  setDetailsWidth: (width: number) => void;
+  setLastBackupAt: (time: number) => void;
+  snoozeBackupReminder: (until: number) => void;
 
   // Ephemeral dialog states
   isCardDialogOpen: boolean;
@@ -37,9 +48,6 @@ interface AppState {
   openEditCard: (cardId: string) => void;
   closeCardDialog: () => void;
 
-  editingDeckId: string | null;
-  openDeckSettings: (deckId: string) => void;
-  closeDeckSettings: () => void;
 
   sharingDeckId: string | null;
   openShareDeck: (deckId: string) => void;
@@ -87,6 +95,10 @@ export const useAppStore = create<AppState>()(
       showAnswerTimer: true,
       showKeyboardHints: true,
       collapsedDeckPaths: [],
+      sidebarCollapsed: false,
+      detailsWidth: 22,
+      lastBackupAt: null,
+      backupReminderSnoozedUntil: 0,
 
       setActiveProfileId: (id) => set({ activeProfileId: id }),
       setTheme: (theme) => set({ theme }),
@@ -109,6 +121,10 @@ export const useAppStore = create<AppState>()(
             ? s.collapsedDeckPaths.filter((p) => p !== path)
             : [...s.collapsedDeckPaths, path],
         })),
+      toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+      setDetailsWidth: (width) => set({ detailsWidth: Math.min(36, Math.max(18, width)) }),
+      setLastBackupAt: (time) => set({ lastBackupAt: time }),
+      snoozeBackupReminder: (until) => set({ backupReminderSnoozedUntil: until }),
 
       isCardDialogOpen: false,
       editingCardId: null,
@@ -120,9 +136,6 @@ export const useAppStore = create<AppState>()(
       closeCardDialog: () =>
         set({ isCardDialogOpen: false, editingCardId: null }),
 
-      editingDeckId: null,
-      openDeckSettings: (deckId) => set({ editingDeckId: deckId }),
-      closeDeckSettings: () => set({ editingDeckId: null }),
 
       sharingDeckId: null,
       openShareDeck: (deckId) => set({ sharingDeckId: deckId }),
@@ -151,8 +164,8 @@ export const useAppStore = create<AppState>()(
       setPreferencesOpen: (open) => set({ isPreferencesOpen: open }),
 
       isImportExportOpen: false,
-      importExportTab: "backup",
-      openImportExport: (tab = "backup") =>
+      importExportTab: "import",
+      openImportExport: (tab = "import") =>
         set({ isImportExportOpen: true, importExportTab: tab }),
       closeImportExport: () => set({ isImportExportOpen: false }),
 
@@ -179,6 +192,10 @@ export const useAppStore = create<AppState>()(
         showAnswerTimer: state.showAnswerTimer,
         showKeyboardHints: state.showKeyboardHints,
         collapsedDeckPaths: state.collapsedDeckPaths,
+        sidebarCollapsed: state.sidebarCollapsed,
+        detailsWidth: state.detailsWidth,
+        lastBackupAt: state.lastBackupAt,
+        backupReminderSnoozedUntil: state.backupReminderSnoozedUntil,
       }),
     }
   )
