@@ -10,7 +10,22 @@ permissions:
   contents: write
 
 jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compare the tag with the version in package.json
+        run: |
+          expected="v$(jq -r .version package.json)"
+          if [ "$GITHUB_REF" != "refs/tags/$expected" ]; then
+            echo "::error::Run this on the tag $expected, not on $GITHUB_REF_NAME"
+            exit 1
+          fi
+
   build-desktop:
+    needs: check-version
     strategy:
       fail-fast: false
       matrix:

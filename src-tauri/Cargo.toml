@@ -1,6 +1,7 @@
 [package]
 name = "nascard"
-version = "0.1.0"
+# Not used. The version of the app is in package.json.
+version = "0.0.0"
 description = "Nascard — Offline-first spaced repetition flashcards (Anki-like)"
 authors = ["Nascent Global"]
 edition = "2021"

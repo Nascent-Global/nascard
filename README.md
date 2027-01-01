@@ -44,6 +44,13 @@ nix develop .#android -c bun run tauri android build --apk --debug --target aarc
 
 Stop `dev` before any build: both write to `.next`.
 
+## Releasing
+
+1. Set `version` in `package.json`. The apps read it from there.
+2. Commit, then push a tag with the same version, such as `v0.1.0`.
+
+GitHub Actions builds the Linux, Windows and macOS apps and adds them to a draft release. Check the draft, then publish it.
+
 ## Contributing
 
 - [DESIGN.md](DESIGN.md) describes the Material theme, color roles and component rules.
