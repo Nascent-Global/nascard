@@ -49,7 +49,15 @@ Stop `dev` before any build: both write to `.next`.
 1. Set `version` in `package.json`. The apps read it from there.
 2. Commit, then push a tag with the same version, such as `v0.1.0`.
 
-GitHub Actions builds the Linux, Windows and macOS apps and adds them to a draft release. Check the draft, then publish it.
+GitHub Actions builds the Linux, Windows, macOS and Android apps and adds them to a draft release. Check the draft, then publish it.
+
+The Android app is signed with a key that is not in this repository. The workflow reads it from two secrets: `ANDROID_KEYSTORE` (the key file, as base64) and `ANDROID_KEYSTORE_PASSWORD`. Keep a copy of both. Android only installs an update that is signed with the same key, so a lost key means that people have to uninstall the app, which deletes their cards. To create the key:
+
+```bash
+keytool -genkeypair -keystore ~/nascard.jks -storetype PKCS12 -alias nascard -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Nascard"
+base64 -w0 ~/nascard.jks | gh secret set ANDROID_KEYSTORE
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
 
 ## Contributing
 

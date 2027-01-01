@@ -50,3 +50,7 @@ next-env.d.ts
 
 # Copied from node_modules by scripts/copy-pdfjs.ts
 /public/pdfjs/
+
+# Android signing keys
+*.jks
+*.keystore

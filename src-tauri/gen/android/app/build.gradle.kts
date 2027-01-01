@@ -14,6 +14,9 @@ val tauriProperties = Properties().apply {
     }
 }
 
+/** Without it, release builds are not signed and cannot be installed. */
+val keystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")
+
 android {
     compileSdk = 37
     namespace = "global.nascent.nascard"
@@ -24,6 +27,16 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (!keystorePath.isNullOrEmpty()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "nascard"
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,6 +52,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
             optimization {
                enable = true
             }
