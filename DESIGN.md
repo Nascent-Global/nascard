@@ -100,12 +100,13 @@ Use MUI's default transitions and short color fades. Do not animate card content
 | 1024px | 232px sidebar, collapsible with `[` | List and details |
 
 - The shell in `components/AppShell.tsx` owns scrolling, so pages must not set viewport heights. Browse is the exception: its panels scroll on their own.
-- Decks is at most 64rem wide, Statistics 72rem. Browse uses the full width.
+- The Library is at most 64rem wide, Statistics 72rem. Browse uses the full width.
 - The sidebar is the only column on the left. Browse filters open in a drawer from the right at every width, and each active filter is a removable `Chip` above the list.
-- A directory has one header (name, today's count, Add card, Quiz, Study) and three sections as tabs: Files, Cards, Statistics. All are at most 72rem wide, so nothing moves between them. An open file uses the full width and scrolls on its own.
+- The Library is the first page and lists every subject once. A row opens its subject; its Study button starts a session. Phones show one number instead of three, so the button fits.
+- A subject has one header (name, today's count, Add card, Quiz, Study) and three sections as tabs: Files, Cards, Statistics. It opens on Files with a folder, otherwise on Cards. A topic uses the same page, without Files unless it has a folder of its own. Take the address from `subjectHref()`. All are at most 72rem wide, so nothing moves between them. An open file uses the full width and scrolls on its own.
 - Cards and Statistics are the pages from the main menu with `rootDeckId`, not copies of them.
 - A study session or quiz leads back to where it started. Use `useSessionExit()` for the link and its label.
-- Directories only exist in the installed app. Check `canUseDirectories()` before showing anything that leads to them.
+- Folders only exist in the installed app. Check `canUseDirectories()` before showing anything about them.
 - Study is a focus mode: it hides the shell at every width and has its own way back. Its content is at most 800px wide.
 - Everything that adds content is in `CreateMenu`. Do not repeat those actions on pages, except in empty states.
 - MUI and Tailwind share the same breakpoints: 640, 768, 1024 and 1280px.
@@ -114,7 +115,7 @@ Use MUI's default transitions and short color fades. Do not animate card content
 
 Short prompts are centered. Lists, tables, code and long text are left-aligned, both sides together; `readsBetterLeftAligned()` decides.
 
-### Deck counts
+### Counts
 
 New, Learning and Due are colored numbers, and the column header names them once. Do not repeat the words in each row. Due is red because it waits for the user; green would say it is done. A count of zero is gray.
 
@@ -131,8 +132,8 @@ New, Learning and Due are colored numbers, and the column header names them once
 | Occasional settings and details | `Disclosure` |
 | Actions beyond the main one or two | An overflow `Menu`, at most about six items |
 | Dropdown | `SelectField` |
-| Rows in the sidebar, the filter drawer, directories | `RowList` with `rowClass()` |
-| Today's counts, next deck | `useDeckOverview()` |
+| Rows in the sidebar, the filter drawer, folders | `RowList` with `rowClass()` |
+| Today's counts, next subject | `useDeckOverview()` |
 | Text input | `TextField` with a real `label` |
 | PDF | `PdfViewer`. Pages stay white in dark mode, on an `accent` background |
 | Card text | `MarkdownEditor`. It formats Markdown in place, so hide syntax rather than explain it |
@@ -151,13 +152,15 @@ New, Learning and Due are colored numbers, and the column header names them once
 
 Icons come from `@mui/icons-material`, in the outlined style where one exists. Import each from its own path, for example `@mui/icons-material/EditOutlined`.
 
-When a menu item opens a dialog, close the menu first and open the dialog in `setTimeout(..., 0)`, as `Deck.tsx` does. Otherwise the menu takes the focus back from the dialog.
+When a menu item opens a dialog, close the menu first and open the dialog in `setTimeout(..., 0)`, as `SubjectRow.tsx` does. Otherwise the menu takes the focus back from the dialog.
 
 ## Wording
 
-Say what happened for the user, not how it works. Do not mention storage, databases or file internals (the location of a directory is the exception, in its options), and skip a message when the result is already visible.
+Say what happened for the user, not how it works. Do not mention storage, databases or file internals (the location of a folder is the exception, in the options of its subject), and skip a message when the result is already visible.
 
-Do not explain a screen under its title. Add helper text only when someone could get stuck without it, such as `::` for subdecks.
+Do not explain a screen under its title. Add helper text only when someone could get stuck without it, such as `::` when moving a topic.
+
+A **subject** is what someone studies, a **topic** is a part of it, and a **folder** is where its files are. The code calls subjects and topics decks and connected folders directories, but the interface does not: "deck" is only for Anki files.
 
 ## Accessibility
 

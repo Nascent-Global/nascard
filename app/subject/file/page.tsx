@@ -1,11 +1,11 @@
 import { Suspense } from "react";
-import Directories from "@/components/Directories";
+import Subject from "@/components/Subject";
 import { SessionSkeleton } from "@/components/skeletons";
 
 export default function FilePage() {
   return (
     <Suspense fallback={<SessionSkeleton />}>
-      <Directories page="file" />
+      <Subject page="file" />
     </Suspense>
   );
 }

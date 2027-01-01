@@ -6,12 +6,13 @@ import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import AppDialog from "./AppDialog";
 import { useDeckStore } from "@/store/createDeckStore";
-import { createDeck } from "@/lib/db/database";
+import { createDeck, toDeckName } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
+import { getDeckLeafName } from "@/lib/srs/deckTree";
 import { useActiveProfile } from "./logic/useActiveProfile";
 
-export default function CreateDeckDialog() {
-  const { isOpen, closeDialog } = useDeckStore();
+export default function CreateSubjectDialog() {
+  const { isOpen, parent, closeDialog } = useDeckStore();
   const profile = useActiveProfile();
   const toast = useAppStore((s) => s.toast);
 
@@ -34,8 +35,9 @@ export default function CreateDeckDialog() {
       setError("No active profile found.");
       return;
     }
-    if (!title.trim()) {
-      setError("Please enter a deck name.");
+    const name = title.trim();
+    if (!name) {
+      setError("Please enter a name.");
       return;
     }
 
@@ -44,13 +46,13 @@ export default function CreateDeckDialog() {
     try {
       await createDeck({
         profileId: profile.id,
-        title,
+        title: parent ? `${parent.title}::${toDeckName(name)}` : name,
         description,
       });
-      toast(`Deck "${title.trim()}" created`, "success");
+      toast(`Created "${name}"`, "success");
       closeDialog();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create deck");
+      setError(err instanceof Error ? err.message : "Could not create it");
     } finally {
       setSaving(false);
     }
@@ -60,7 +62,7 @@ export default function CreateDeckDialog() {
     <AppDialog
       open={isOpen}
       onClose={closeDialog}
-      title="Create deck"
+      title={parent ? `New topic in ${getDeckLeafName(parent.title)}` : "New subject"}
       onSubmit={handleSubmit}
       actions={
         <>
@@ -72,16 +74,15 @@ export default function CreateDeckDialog() {
       }
     >
       <TextField
-        id="deck-title"
-        label="Deck name"
+        id="new-subject-name"
+        label="Name"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        helperText="Use :: for subdecks, e.g. CS::Algorithms"
         autoFocus
         slotProps={{ htmlInput: { maxLength: 120 } }}
       />
       <TextField
-        id="deck-desc"
+        id="new-subject-description"
         label="Description (optional)"
         value={description}
         onChange={(e) => setDescription(e.target.value)}

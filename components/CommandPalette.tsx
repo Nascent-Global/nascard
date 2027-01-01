@@ -13,7 +13,7 @@ import BoltIcon from "@mui/icons-material/BoltOutlined";
 import DownloadIcon from "@mui/icons-material/DownloadOutlined";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import ImageIcon from "@mui/icons-material/ImageOutlined";
-import LayersIcon from "@mui/icons-material/LayersOutlined";
+import LibraryIcon from "@mui/icons-material/LibraryBooksOutlined";
 import PaletteIcon from "@mui/icons-material/PaletteOutlined";
 import PlayArrowIcon from "@mui/icons-material/PlayArrowOutlined";
 import QuizIcon from "@mui/icons-material/QuizOutlined";
@@ -24,12 +24,13 @@ import UploadIcon from "@mui/icons-material/FileUploadOutlined";
 import { Kbd } from "./common";
 import { db } from "@/lib/db/database";
 import { canUseDirectories } from "@/lib/library/client";
-import { directoryHref } from "@/lib/library/paths";
+import { subjectHref } from "@/lib/library/paths";
 import { useAppStore } from "@/store/appStore";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { useDeckStore } from "@/store/createDeckStore";
 import { startAddingDirectory } from "@/store/directoryStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
+import { useDirectories } from "./logic/useSubjects";
 import { createBackup } from "./logic/handleKeyboard";
 import { cn } from "@/lib/utils";
 
@@ -53,7 +54,7 @@ export default function CommandPalette() {
   const setPreferencesOpen = useAppStore((s) => s.setPreferencesOpen);
   const cycleTheme = useAppStore((s) => s.cycleTheme);
   const openProfileDialog = useProfileDialogStore((s) => s.openDialog);
-  const openCreateDeck = useDeckStore((s) => s.openDialog);
+  const createSubject = useDeckStore((s) => s.createSubject);
 
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
@@ -63,13 +64,7 @@ export default function CommandPalette() {
     [profile]
   );
   const presets = useMemo(() => rawPresets ?? [], [rawPresets]);
-  const directories = useLiveQuery(
-    () =>
-      profile && canUseDirectories()
-        ? db.directories.where("profileId").equals(profile.id).sortBy("name")
-        : [],
-    [profile]
-  );
+  const directories = useDirectories();
 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -116,15 +111,29 @@ export default function CommandPalette() {
         },
       },
       {
-        id: "act-create-deck",
+        id: "act-create-subject",
         group: "Actions",
-        label: "Create Deck",
-        icon: LayersIcon,
+        label: "Create Subject",
+        icon: LibraryIcon,
         onSelect: () => {
           close();
-          openCreateDeck();
+          createSubject();
         },
       },
+      ...(isOpen && canUseDirectories()
+        ? [
+            {
+              id: "act-add-folder",
+              group: "Actions",
+              label: "Add Subject From Folder",
+              icon: FolderIcon,
+              onSelect: () => {
+                close();
+                void startAddingDirectory();
+              },
+            },
+          ]
+        : []),
       {
         id: "act-cram",
         group: "Actions",
@@ -189,10 +198,10 @@ export default function CommandPalette() {
         },
       },
       {
-        id: "nav-decks",
+        id: "nav-library",
         group: "Navigate",
-        label: "Go to Decks",
-        icon: LayersIcon,
+        label: "Go to Library",
+        icon: LibraryIcon,
         onSelect: () => {
           close();
           router.push("/");
@@ -227,7 +236,7 @@ export default function CommandPalette() {
       if (preset.tag !== "all") params.set("tag", preset.tag);
       list.push({
         id: `preset-${preset.id}`,
-        group: "Saved Filtered Decks",
+        group: "Saved Custom Study",
         label: preset.name,
         hint: `${preset.limit} max`,
         icon: BoltIcon,
@@ -239,9 +248,22 @@ export default function CommandPalette() {
     }
 
     for (const deck of decks) {
+      const directory = directories?.find((d) => d.deckId === deck.id);
       list.push({
-        id: `deck-${deck.id}`,
-        group: "Study Deck",
+        id: `subject-${deck.id}`,
+        group: "Open",
+        label: deck.title,
+        icon: directory ? FolderIcon : LibraryIcon,
+        onSelect: () => {
+          close();
+          router.push(subjectHref(deck.id, Boolean(directory)));
+        },
+      });
+    }
+    for (const deck of decks) {
+      list.push({
+        id: `study-${deck.id}`,
+        group: "Study",
         label: deck.title,
         icon: PlayArrowIcon,
         onSelect: () => {
@@ -251,33 +273,9 @@ export default function CommandPalette() {
       });
     }
 
-    if (canUseDirectories()) {
-      list.push({
-        id: "act-add-directory",
-        group: "Directories",
-        label: "Add Directory",
-        icon: AddIcon,
-        onSelect: () => {
-          close();
-          void startAddingDirectory();
-        },
-      });
-    }
-    for (const directory of directories ?? []) {
-      list.push({
-        id: `directory-${directory.id}`,
-        group: "Directories",
-        label: directory.name,
-        icon: FolderIcon,
-        onSelect: () => {
-          close();
-          router.push(directoryHref(directory.id));
-        },
-      });
-    }
-
     return list;
   }, [
+    isOpen,
     decks,
     directories,
     presets,
@@ -285,7 +283,7 @@ export default function CommandPalette() {
     setOpen,
     openAddCard,
     openOcclusionDialog,
-    openCreateDeck,
+    createSubject,
     openCramDialog,
     openImportExport,
     cycleTheme,
@@ -344,7 +342,7 @@ export default function CommandPalette() {
           fullWidth
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search commands, decks and directories"
+          placeholder="Search commands and subjects"
           slotProps={{
             input: {
               role: "combobox",

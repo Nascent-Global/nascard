@@ -142,7 +142,7 @@ export default function PreferencesDialog() {
     const confirmed = await confirmAction({
       title: "Reset all data?",
       message:
-        "Every profile, deck, card and review on this device will be permanently deleted. Create a backup first if you might need them.",
+        "Every profile, subject, card and review on this device will be permanently deleted. Create a backup first if you might need them.",
       confirmLabel: "Delete everything",
       destructive: true,
     });

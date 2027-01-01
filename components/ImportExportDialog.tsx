@@ -192,7 +192,7 @@ export default function ImportExportDialog() {
       const confirmed = await confirmAction({
         title: "Replace all data?",
         message:
-          "Every existing profile, deck, card and review will be deleted and replaced with this backup. This cannot be undone.",
+          "Every existing profile, subject, card and review will be deleted and replaced with this backup. This cannot be undone.",
         confirmLabel: "Replace everything",
         destructive: true,
       });
@@ -252,21 +252,19 @@ export default function ImportExportDialog() {
       }
 
       // Create or reuse decks by name within current profile
-      const existingDecks = await db.decks.where("profileId").equals(profile.id).toArray();
       const deckIdByName = new Map<string, string>();
-      for (const d of existingDecks) {
-        deckIdByName.set(d.title.toLowerCase(), d.id);
-      }
-
       for (const deckName of parsed.deckNames) {
-        if (!deckIdByName.has(deckName.toLowerCase())) {
-          const created = await createDeck({
+        const name = deckName.toLowerCase();
+        // Looked up every time, because creating "A::B" also creates "A"
+        const decksNow = await db.decks.where("profileId").equals(profile.id).toArray();
+        const deck =
+          decksNow.find((d) => d.title.toLowerCase() === name) ??
+          (await createDeck({
             profileId: profile.id,
             title: deckName,
             description: "Imported from Anki (.apkg)",
-          });
-          deckIdByName.set(deckName.toLowerCase(), created.id);
-        }
+          }));
+        deckIdByName.set(name, deck.id);
       }
 
       const base = Date.now();
@@ -288,7 +286,7 @@ export default function ImportExportDialog() {
         }))
       );
 
-      const summary = `Imported ${parsed.cards.length} cards across ${parsed.deckNames.length} deck(s)${
+      const summary = `Imported ${parsed.cards.length} cards across ${parsed.deckNames.length} Anki deck(s)${
         parsed.mediaCount > 0 ? ` and ${parsed.mediaCount} image(s)` : ""
       }.`;
       toast(summary, "success");
@@ -360,7 +358,7 @@ export default function ImportExportDialog() {
     const deckTitle =
       exportDeckId === "all"
         ? profile.name
-        : decks.find((d) => d.id === exportDeckId)?.title ?? "deck";
+        : decks.find((d) => d.id === exportDeckId)?.title ?? "cards";
     const safeName = deckTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const ext = delim === "\t" ? "tsv" : "csv";
     const mime = delim === "\t" ? "text/tab-separated-values" : "text/csv";
@@ -391,7 +389,7 @@ export default function ImportExportDialog() {
     const label =
       exportDeckId === "all"
         ? profile.name
-        : targetDecks[0]?.title ?? "deck";
+        : targetDecks[0]?.title ?? "cards";
     const saved = await saveFile(formatApkgFilename(label), blob);
     if (saved) toast(`Exported ${cards.length} cards`, "success");
   };
@@ -469,7 +467,7 @@ export default function ImportExportDialog() {
             {parsedBackup && (
               <div className="flex flex-col items-start gap-3">
                 <p className="text-sm">
-                  Backup with {parsedBackup.payload.decks.length} decks,{" "}
+                  Backup with {parsedBackup.payload.decks.length} subjects and topics,{" "}
                   {parsedBackup.payload.cards.length} cards and {parsedBackup.media?.length ?? 0}{" "}
                   images or audio files.
                 </p>
@@ -537,10 +535,10 @@ export default function ImportExportDialog() {
               <>
                 <SelectField
                   id="csv-deck"
-                  label="Add to deck"
+                  label="Add to"
                   value={targetDeckId}
                   onChange={setChosenDeckId}
-                  options={[...deckOptions, { value: NEW_DECK, label: `New deck: ${newDeckTitle}` }]}
+                  options={[...deckOptions, { value: NEW_DECK, label: `New subject: ${newDeckTitle}` }]}
                 />
                 <div>
                   <FormControlLabel
@@ -627,10 +625,10 @@ export default function ImportExportDialog() {
           <>
             <SelectField
               id="export-deck"
-              label="Deck"
+              label="Subject"
               value={exportDeckId}
               onChange={setExportDeckId}
-              options={[{ value: "all", label: "All decks" }, ...deckOptions]}
+              options={[{ value: "all", label: "All subjects" }, ...deckOptions]}
             />
             <SelectField
               id="export-format"

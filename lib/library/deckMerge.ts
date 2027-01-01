@@ -1,4 +1,4 @@
-import { db, toDeckName } from "@/lib/db/database";
+import { db, ensureSubjects, toDeckName } from "@/lib/db/database";
 import { collectReferencedMediaIds } from "@/lib/db/mediaGc";
 import { rowsWhere } from "@/lib/db/read";
 import type { Card, Deck, MediaAsset, ReviewLog, StudyDirectory } from "@/lib/db/types";
@@ -228,6 +228,7 @@ export async function mergeDeckContent(
       await db.directories.where("deckId").equals(from).modify({ deckId: to });
       await db.savedPresets.filter((p) => p.deckId === from).modify({ deckId: to });
     }
+    await ensureSubjects(profileId);
 
     // --- Cards ---
     const inside = new Set([...scopeBefore, ...scopeAfter, ...absorbed.keys()]);

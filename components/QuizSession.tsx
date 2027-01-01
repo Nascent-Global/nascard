@@ -195,7 +195,7 @@ export default function QuizSession() {
             <ArrowBackIcon />
           </IconButton>
           <Typography variant="h2" component="h1" noWrap>
-            Quiz: {data.deck?.title ?? "All decks"}
+            Quiz: {data.deck?.title ?? "All subjects"}
           </Typography>
         </div>
         {!finished && (

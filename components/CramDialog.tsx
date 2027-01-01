@@ -62,7 +62,7 @@ export default function CramDialog() {
       [
         deckId === "all"
           ? "All"
-          : decks.find((d) => d.id === deckId)?.title ?? "Deck",
+          : decks.find((d) => d.id === deckId)?.title ?? "Subject",
         filter !== "all" ? filter : null,
         tag !== "all" ? `#${tag}` : null,
       ]
@@ -78,7 +78,7 @@ export default function CramDialog() {
         tag,
         limit: Math.max(1, Math.min(500, Number(limit) || 25)),
       });
-      toast(`Saved filtered deck "${defaultLabel}"`, "success");
+      toast(`Saved custom study "${defaultLabel}"`, "success");
       setPresetName("");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to save preset", "error");
@@ -115,11 +115,11 @@ export default function CramDialog() {
     >
       <SelectField
         id="cram-deck"
-        label="Deck (includes subdecks)"
+        label="Subject (includes its topics)"
         value={deckId}
         onChange={setDeckId}
         options={[
-          { value: "all", label: `All decks in ${profile?.name ?? "profile"}` },
+          { value: "all", label: `All subjects in ${profile?.name ?? "profile"}` },
           ...decks.map((d) => ({ value: d.id, label: d.title })),
         ]}
       />

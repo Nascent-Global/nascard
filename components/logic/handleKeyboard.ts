@@ -1,12 +1,12 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useDeckStore } from "@/store/createDeckStore";
+import { useDirectoryStore } from "@/store/directoryStore";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { useAppStore } from "@/store/appStore";
 import { toggleFullScreen } from "./fullScreen";
 import { exportDatabase } from "@/lib/db/database";
 import { buildBackupZip, formatBackupFilename } from "@/lib/io/backup";
-import { canUseDirectories } from "@/lib/library/client";
 import { saveFile } from "@/lib/io/saveFile";
 
 /** True when a key press belongs to a field, dropdown, menu or dialog rather than the page. */
@@ -32,7 +32,7 @@ export function isActivatable(target: EventTarget | null): boolean {
 }
 
 /** Pages in navigation order: Alt+1 opens the first one */
-const PAGE_SHORTCUTS = ["/", "/browse", "/stats", "/quiz", "/directories"];
+const PAGE_SHORTCUTS = ["/", "/browse", "/stats", "/quiz"];
 
 export async function createBackup() {
   const { toast, setLastBackupAt } = useAppStore.getState();
@@ -114,11 +114,10 @@ export function useGlobalShortcuts() {
       }
 
       // e.code, because Alt changes the character on some keyboard layouts
-      const page = /^Digit([1-5])$/.exec(e.code);
+      const page = /^Digit([1-4])$/.exec(e.code);
       if (page && e.altKey && !isCtrl && !isShift && !isTypingTarget(e.target)) {
         e.preventDefault();
-        const href = PAGE_SHORTCUTS[Number(page[1]) - 1];
-        if (href !== "/directories" || canUseDirectories()) router.push(href);
+        router.push(PAGE_SHORTCUTS[Number(page[1]) - 1]);
         return;
       }
 
@@ -129,7 +128,7 @@ export function useGlobalShortcuts() {
         store.isPreferencesOpen ||
         store.isImportExportOpen ||
         store.isAboutOpen ||
-        store.editingDeckId !== null;
+        useDirectoryStore.getState().optionsOpen;
 
       if (isCtrl || e.altKey || isTypingTarget(e.target) || anyDialogOpen) return;
 
@@ -145,7 +144,7 @@ export function useGlobalShortcuts() {
         store.openAddCard();
       } else if (!isShift && key === "n") {
         e.preventDefault();
-        useDeckStore.getState().openDialog();
+        useDeckStore.getState().createSubject();
       }
     };
 

@@ -263,7 +263,7 @@ export default function ImageOcclusionDialog() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <SelectField
           id="occ-deck"
-          label="Deck"
+          label="Subject"
           value={deckId}
           onChange={setDeckId}
           options={decks.map((d) => ({ value: d.id, label: d.title }))}

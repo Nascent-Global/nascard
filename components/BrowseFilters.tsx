@@ -156,7 +156,7 @@ export default function BrowseFilters({
 
       {deckNodes.length > 0 && (
         <section>
-          <RowHeading>Decks</RowHeading>
+          <RowHeading>Subjects</RowHeading>
           {deckNodes.map((node, i) => {
             const active = deckPath === node.path;
             return (

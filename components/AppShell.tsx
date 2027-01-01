@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Fab from "@mui/material/Fab";
@@ -17,8 +17,7 @@ import AddIcon from "@mui/icons-material/Add";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
-import LayersIcon from "@mui/icons-material/LayersOutlined";
+import LibraryIcon from "@mui/icons-material/LibraryBooksOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import QuizIcon from "@mui/icons-material/QuizOutlined";
 import SearchIcon from "@mui/icons-material/Search";
@@ -33,36 +32,31 @@ import { toggleFullScreen } from "./logic/fullScreen";
 import { createBackup, useGlobalShortcuts } from "./logic/handleKeyboard";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { useDeckOverview } from "./logic/useDeckOverview";
-import { canUseDirectories } from "@/lib/library/client";
+import { useDirectories } from "./logic/useSubjects";
+import { subjectHref } from "@/lib/library/paths";
+import { countWaiting, directoriesWithoutDeck } from "@/lib/library/subjects";
 import { flattenDeckTree } from "@/lib/srs/deckTree";
 import { useAppStore } from "@/store/appStore";
 import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Decks", icon: LayersIcon },
+  { href: "/", label: "Library", icon: LibraryIcon },
   { href: "/browse", label: "Browse", icon: StyleIcon },
   { href: "/stats", label: "Statistics", shortLabel: "Stats", icon: BarChartIcon },
   { href: "/quiz", label: "Quiz", icon: QuizIcon },
 ];
 
-/** The website cannot open folders. Only call this after the first render, never on the server. */
-function getNavItems() {
-  if (!canUseDirectories()) return NAV_ITEMS;
-  return [
-    ...NAV_ITEMS,
-    { href: "/directories", label: "Directories", shortLabel: "Folders", icon: FolderIcon },
-  ];
-}
-
-const isFilePage = (pathname: string | null) => pathname?.startsWith("/directories/file") ?? false;
+const isFilePage = (pathname: string | null) => pathname?.startsWith("/subject/file") ?? false;
 
 /** Pages with a list or document that scrolls on its own */
 const hasOwnScroll = (pathname: string | null) =>
-  ["/browse", "/directories/cards", "/directories/file"].some((href) => pathname?.startsWith(href));
+  ["/browse", "/subject/cards", "/subject/file"].some((href) => pathname?.startsWith(href));
 
-function isActivePath(pathname: string, href: string): boolean {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+/** Subjects are part of the library, unless the sidebar already marks the open one. */
+function isActivePath(pathname: string, href: string, hasSubjectList = false): boolean {
+  if (href !== "/") return pathname.startsWith(href);
+  return pathname === "/" || (!hasSubjectList && pathname.startsWith("/subject"));
 }
 
 function MoreMenu({ includePreferences = false }: { includePreferences?: boolean }) {
@@ -114,7 +108,7 @@ function MoreMenu({ includePreferences = false }: { includePreferences?: boolean
   );
 }
 
-function SidebarDecks() {
+function SidebarSubjects() {
   const overview = useDeckOverview(useActiveProfile());
   const collapsedDeckPaths = useAppStore((s) => s.collapsedDeckPaths);
   const toggleDeckCollapsed = useAppStore((s) => s.toggleDeckCollapsed);
@@ -124,14 +118,24 @@ function SidebarDecks() {
     [overview, collapsedDeckPaths]
   );
 
-  if (nodes.length === 0) return null;
+  const directories = useDirectories();
+  const pathname = usePathname();
+  const openId = useSearchParams().get("id");
+  const isOpen = (id: string | undefined) =>
+    id !== undefined && id === openId && Boolean(pathname?.startsWith("/subject"));
+
+  if (!overview || !directories) return null;
+  const folders = directoriesWithoutDeck(overview.tree, directories);
+  if (nodes.length + folders.length === 0) return null;
 
   return (
-    <RowList label="Decks" className="flex flex-col gap-0.5">
-      <RowHeading>Your decks</RowHeading>
+    <RowList label="Subjects" className="flex flex-col gap-0.5">
+      <RowHeading>Subjects</RowHeading>
       {nodes.map((node, index) => {
-        const { newCount, learnCount, dueCount } = node.rolledCounts;
-        const waiting = newCount + learnCount + dueCount;
+        const { deck } = node;
+        const waiting = countWaiting(node.rolledCounts);
+        const directory = directories.find((d) => deck && d.deckId === deck.id);
+        const active = isOpen(deck?.id) || isOpen(directory?.id);
         const isCollapsed = collapsedDeckPaths.includes(node.path);
         const content = (
           <>
@@ -155,7 +159,7 @@ function SidebarDecks() {
                 tabIndex={-1}
                 onClick={() => toggleDeckCollapsed(node.path)}
                 aria-expanded={!isCollapsed}
-                aria-label={`${isCollapsed ? "Show" : "Hide"} subdecks of ${node.label}`}
+                aria-label={`${isCollapsed ? "Show" : "Hide"} topics of ${node.label}`}
                 className="-mr-1 size-6 shrink-0 p-0"
               >
                 {isCollapsed ? (
@@ -172,12 +176,10 @@ function SidebarDecks() {
               // One tab stop; the arrow keys move on from here
               tabIndex={index === 0 ? 0 : -1}
               title={node.path}
-              className={cn(rowClass(false), "px-2")}
-              {...(node.deck
-                ? {
-                    component: Link,
-                    href: `/study?deckId=${encodeURIComponent(node.deck.id)}`,
-                  }
+              aria-current={active ? "page" : undefined}
+              className={cn(rowClass(active), "px-2")}
+              {...(deck
+                ? { component: Link, href: subjectHref(deck.id, Boolean(directory)) }
                 : { onClick: () => toggleDeckCollapsed(node.path) })}
             >
               {content}
@@ -185,6 +187,22 @@ function SidebarDecks() {
           </div>
         );
       })}
+      {folders.map(({ id, name }, index) => (
+        <div key={id} className="flex items-center">
+          <span className="w-5 shrink-0" />
+          <ButtonBase
+            data-row=""
+            tabIndex={nodes.length === 0 && index === 0 ? 0 : -1}
+            title={name}
+            component={Link}
+            href={subjectHref(id, true)}
+            aria-current={isOpen(id) ? "page" : undefined}
+            className={cn(rowClass(isOpen(id)), "px-2")}
+          >
+            <span className="min-w-0 flex-1 truncate">{name}</span>
+          </ButtonBase>
+        </div>
+      ))}
     </RowList>
   );
 }
@@ -274,8 +292,8 @@ function Sidebar() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 py-1">
         <nav aria-label="Main" className="flex flex-col gap-0.5">
-          {getNavItems().map(({ href, label, icon: Icon }) => {
-            const active = isActivePath(pathname, href);
+          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            const active = isActivePath(pathname, href, expanded);
             return (
               <Tooltip key={href} title={tip(label)} placement="right">
                 <ButtonBase
@@ -292,8 +310,12 @@ function Sidebar() {
             );
           })}
         </nav>
-        {/* Browse has its own deck list, which filters instead of starting a session */}
-        {expanded && !pathname.startsWith("/browse") && <SidebarDecks />}
+        {/* Browse has its own list of subjects, which filters instead of opening them */}
+        {expanded && !pathname.startsWith("/browse") && (
+          <Suspense fallback={null}>
+            <SidebarSubjects />
+          </Suspense>
+        )}
       </div>
 
       <div
@@ -374,7 +396,7 @@ function MobileNav() {
         aria-label="Main"
         className="flex justify-around border-t border-border bg-muted px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
       >
-        {getNavItems().map(({ href, label, shortLabel, icon: Icon }) => {
+        {NAV_ITEMS.map(({ href, label, shortLabel, icon: Icon }) => {
           const active = isActivePath(pathname, href);
           return (
             <ButtonBase

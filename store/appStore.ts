@@ -48,9 +48,6 @@ interface AppState {
   openEditCard: (cardId: string) => void;
   closeCardDialog: () => void;
 
-  editingDeckId: string | null;
-  openDeckSettings: (deckId: string) => void;
-  closeDeckSettings: () => void;
 
   sharingDeckId: string | null;
   openShareDeck: (deckId: string) => void;
@@ -139,9 +136,6 @@ export const useAppStore = create<AppState>()(
       closeCardDialog: () =>
         set({ isCardDialogOpen: false, editingCardId: null }),
 
-      editingDeckId: null,
-      openDeckSettings: (deckId) => set({ editingDeckId: deckId }),
-      closeDeckSettings: () => set({ editingDeckId: null }),
 
       sharingDeckId: null,
       openShareDeck: (deckId) => set({ sharingDeckId: deckId }),

@@ -55,7 +55,7 @@ export default function SharedDeckImportClient() {
   if (error) {
     return (
       <PageMessage
-        title="Could not read shared deck"
+        title="Could not read shared subject"
         icon={<ErrorIcon fontSize="large" className="text-again" />}
         action={
           <Button variant="contained" component={Link} href="/">
@@ -90,7 +90,7 @@ export default function SharedDeckImportClient() {
       <Paper variant="outlined" className="flex flex-col gap-4 p-4">
         <TextField
           id="import-deck-title"
-          label="Deck name"
+          label="Name"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           slotProps={{ htmlInput: { maxLength: 120 } }}

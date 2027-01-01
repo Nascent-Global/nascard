@@ -451,7 +451,7 @@ function Session() {
   );
 
   if (!deckId && !isCramMode) {
-    return <PageMessage title="No deck selected" action={backButton} />;
+    return <PageMessage title="No subject selected" action={backButton} />;
   }
 
   if (data === null || data === undefined) {
@@ -460,7 +460,7 @@ function Session() {
 
   if (deckId && !data.deck) {
     return (
-      <PageMessage title="Deck not found" action={backButton}>
+      <PageMessage title="Subject not found" action={backButton}>
         This deck may have been deleted or belongs to a different profile.
       </PageMessage>
     );
@@ -481,7 +481,7 @@ function Session() {
   if (isComplete && data.deck && data.cards.length === 0) {
     return (
       <PageMessage
-        title="This deck has no cards yet"
+        title="No cards yet"
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button component={Link} href={exit.href}>

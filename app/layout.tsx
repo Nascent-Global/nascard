@@ -6,17 +6,16 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import ThemeProvider from "@/components/ThemeProvider";
 import ProfilePicker from "@/components/ProfilePicker";
 import CardEditorDialog from "@/components/CardEditorDialog";
-import CreateDeckDialog from "@/components/CreateDeckDialog";
-import DeckSettingsDialog from "@/components/DeckSettingsDialog";
+import CreateSubjectDialog from "@/components/CreateSubjectDialog";
 import ShareDeckDialog from "@/components/ShareDeckDialog";
 import CramDialog from "@/components/CramDialog";
 import CommandPalette from "@/components/CommandPalette";
 import ImageOcclusionDialog from "@/components/ImageOcclusionDialog";
 import ImportExportDialog from "@/components/ImportExportDialog";
 import PreferencesDialog from "@/components/PreferencesDialog";
-import AddDirectoryDialog from "@/components/AddDirectoryDialog";
+import AddFolderDialog from "@/components/AddFolderDialog";
 import DirectorySync from "@/components/DirectorySync";
-import DirectoryOptionsDialog from "@/components/DirectoryOptionsDialog";
+import SubjectOptionsDialog from "@/components/SubjectOptionsDialog";
 import AboutDialog from "@/components/AboutDialog";
 import Toaster from "@/components/Toaster";
 import "@fontsource-variable/inter";
@@ -59,10 +58,9 @@ export default function RootLayout({
             <AppShell>{children}</AppShell>
             <ProfilePicker />
             <CardEditorDialog />
-            <CreateDeckDialog />
-            <DeckSettingsDialog />
-            <AddDirectoryDialog />
-            <DirectoryOptionsDialog />
+            <CreateSubjectDialog />
+            <AddFolderDialog />
+            <SubjectOptionsDialog />
             <DirectorySync />
             <ShareDeckDialog />
             <CramDialog />

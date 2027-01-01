@@ -18,7 +18,7 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PdfIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import PushPinIcon from "@mui/icons-material/PushPinOutlined";
 import { PageMessage } from "./common";
-import { locateDirectory } from "./DirectoryOptionsDialog";
+import { locateDirectory } from "./SubjectOptionsDialog";
 import { RowList } from "./RowList";
 import { preloadPdfViewer } from "./lazyViews";
 import { useFolder } from "./logic/useFolder";
@@ -27,7 +27,7 @@ import { formatBytes } from "@/lib/db/mediaGc";
 import type { StudyDirectory } from "@/lib/db/types";
 import { openInDefaultApp, type FolderEntry } from "@/lib/library/client";
 import { getFileKind, type FileKind } from "@/lib/library/fileKind";
-import { baseName, directoryHref, fileHref, joinPath } from "@/lib/library/paths";
+import { baseName, filesHref, fileHref, joinPath } from "@/lib/library/paths";
 import { useAppStore } from "@/store/appStore";
 import { cn } from "@/lib/utils";
 
@@ -100,10 +100,12 @@ function FileMenu({
 }
 
 function EntryRow({
+  subjectId,
   directory,
   folder,
   entry,
 }: {
+  subjectId: string;
   directory: StudyDirectory;
   folder: string;
   entry: FolderEntry;
@@ -127,7 +129,7 @@ function EntryRow({
         </button>
       ) : (
         <Link
-          href={entry.isDir ? directoryHref(directory.id, path) : fileHref(directory.id, path)}
+          href={entry.isDir ? filesHref(subjectId, path) : fileHref(subjectId, path)}
           data-row=""
           className={ROW_LINK}
         >
@@ -152,7 +154,7 @@ function EntryRow({
   );
 }
 
-function Syllabus({ directory }: { directory: StudyDirectory }) {
+function Syllabus({ subjectId, directory }: { subjectId: string; directory: StudyDirectory }) {
   const path = directory.syllabusPath;
   if (!path) return null;
   const isExternal = getFileKind(path) === "external";
@@ -175,7 +177,7 @@ function Syllabus({ directory }: { directory: StudyDirectory }) {
             {baseName(path)}
           </button>
         ) : (
-          <Link href={fileHref(directory.id, path)} className={cn(ROW_LINK, "font-medium")}>
+          <Link href={fileHref(subjectId, path)} className={cn(ROW_LINK, "font-medium")}>
             {baseName(path)}
           </Link>
         )}
@@ -185,14 +187,14 @@ function Syllabus({ directory }: { directory: StudyDirectory }) {
   );
 }
 
-export default function DirectoryView({
-  directory,
-  folder,
-}: {
+interface FolderViewProps {
+  subjectId: string;
+  name: string;
   directory: StudyDirectory;
   folder: string;
-}) {
-  const { id } = directory;
+}
+
+export default function FolderView({ subjectId, name, directory, folder }: FolderViewProps) {
   const { entries, error } = useFolder(directory.rootId, joinPath(directory.path, folder));
 
   const hasPdf = entries?.some((entry) => getFileKind(entry.name) === "pdf") ?? false;
@@ -208,13 +210,13 @@ export default function DirectoryView({
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-5 sm:px-8">
       {parts.length > 0 && (
         <Breadcrumbs aria-label="Folder" className="text-sm">
-          <Link href={directoryHref(id)} className="hover:underline">
-            {directory.name}
+          <Link href={filesHref(subjectId)} className="hover:underline">
+            {name}
           </Link>
           {parts.slice(0, -1).map((part, i) => (
             <Link
               key={i}
-              href={directoryHref(id, parts.slice(0, i + 1).join("/"))}
+              href={filesHref(subjectId, parts.slice(0, i + 1).join("/"))}
               className="hover:underline"
             >
               {part}
@@ -226,15 +228,15 @@ export default function DirectoryView({
         </Breadcrumbs>
       )}
 
-      {parts.length === 0 && !error && <Syllabus directory={directory} />}
+      {parts.length === 0 && !error && <Syllabus subjectId={subjectId} directory={directory} />}
 
       {error ? (
         <PageMessage
           title={error.code === "not_found" ? "Folder not found" : "Cannot open this folder"}
           action={
             parts.length > 0 ? (
-              <Button variant="contained" component={Link} href={directoryHref(id)}>
-                Back to {directory.name}
+              <Button variant="contained" component={Link} href={filesHref(subjectId)}>
+                Back to {name}
               </Button>
             ) : (
               <Button
@@ -254,7 +256,13 @@ export default function DirectoryView({
         <Paper variant="outlined" className="overflow-hidden">
           <RowList label="Files and folders">
             {entries.map((entry) => (
-              <EntryRow key={entry.name} directory={directory} folder={folder} entry={entry} />
+              <EntryRow
+                key={entry.name}
+                subjectId={subjectId}
+                directory={directory}
+                folder={folder}
+                entry={entry}
+              />
             ))}
           </RowList>
         </Paper>

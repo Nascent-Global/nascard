@@ -45,7 +45,7 @@ function StackedCardsIllustration() {
   );
 }
 
-function NextDeckButton() {
+function NextSubjectButton() {
   const nextDeck = useDeckOverview(useActiveProfile())?.nextDeck;
   if (!nextDeck) return null;
   return (
@@ -88,7 +88,7 @@ export default function SessionComplete({
   ];
 
   let heading = "That's a wrap for today.";
-  let message = "You've finished every review scheduled for this deck today.";
+  let message = "You've finished every review scheduled today.";
   if (isCram) {
     heading = studied ? "That's a wrap." : "No cards to study.";
     message = studied
@@ -96,7 +96,7 @@ export default function SessionComplete({
       : "No cards match this custom study session.";
   } else if (!studied) {
     heading = "Nothing left for today.";
-    message = "This deck has no new, learning or due cards right now.";
+    message = "There are no new, learning or due cards right now.";
   }
 
   return (
@@ -179,11 +179,11 @@ export default function SessionComplete({
         >
           {exit.label}
         </Button>
-        {/* Keeps a line free, so nothing moves when the button appears. A directory is about one
-            subject, so it does not suggest another. */}
-        {!isCram && !exit.directoryId && (
+        {/* Keeps a line free, so nothing moves when the button appears. Someone
+            who started from a subject wants that one, so no other is suggested. */}
+        {!isCram && !exit.subjectId && (
           <div className="mt-2 h-9">
-            <NextDeckButton />
+            <NextSubjectButton />
           </div>
         )}
       </div>

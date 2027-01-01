@@ -76,7 +76,7 @@ export default function ShareDeckDialog() {
       const deck = await db.decks.get(deckId);
       const cards = await db.cards.where("deckId").equals(deckId).toArray();
       if (!deck || cards.length === 0) {
-        toast("Deck has no cards to export", "error");
+        toast("There are no cards to export", "error");
         return;
       }
       let saved: boolean;
@@ -91,7 +91,7 @@ export default function ShareDeckDialog() {
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "");
         saved = await saveFile(
-          `${slug || "deck"}-cards.csv`,
+          `${slug || "nascard"}-cards.csv`,
           serializeCardsToCsv(cards),
           "text/csv"
         );
@@ -118,12 +118,12 @@ export default function ShareDeckDialog() {
     <AppDialog
       open={Boolean(deckId)}
       onClose={closeDialog}
-      title={`Share ${deckTitle || "deck"}`}
+      title={`Share ${deckTitle || "subject"}`}
       description={loading ? undefined : `${cardCount} ${cardCount === 1 ? "card" : "cards"}`}
     >
       {loading ? (
         <div role="status" className="loading-placeholder flex flex-col gap-4">
-          <span className="sr-only">Preparing the deck</span>
+          <span className="sr-only">Preparing</span>
           <Skeleton variant="rounded" className="h-10" />
           <Skeleton variant="rounded" className="h-10 w-2/3" />
         </div>
@@ -148,7 +148,7 @@ export default function ShareDeckDialog() {
             </div>
           )}
           {tooLarge && (
-            <Alert severity="info">This deck is too large for a link. Send it as a file.</Alert>
+            <Alert severity="info">This is too large for a link. Send it as a file.</Alert>
           )}
 
           <div className="flex flex-col gap-3">

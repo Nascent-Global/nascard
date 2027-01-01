@@ -16,7 +16,7 @@ import { forgetRootIfUnused, saveDirectories, useDirectoryStore } from "@/store/
 type AddMode = "subfolders" | "whole";
 
 /** Shown after picking a folder that has subfolders, such as one semester with its subjects. */
-export default function AddDirectoryDialog() {
+export default function AddFolderDialog() {
   const picked = useDirectoryStore((s) => s.picked);
   const closeAddDialog = useDirectoryStore((s) => s.closeAddDialog);
   const profile = useActiveProfile();
@@ -57,7 +57,7 @@ export default function AddDirectoryDialog() {
       );
       closeAddDialog();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add the directories");
+      setError(err instanceof Error ? err.message : "Could not add the folder");
     }
   };
 
@@ -83,8 +83,8 @@ export default function AddDirectoryDialog() {
             disabled={mode === "subfolders" && chosen.length === 0}
           >
             {mode === "subfolders" && chosen.length > 1
-              ? `Add ${chosen.length} directories`
-              : "Add directory"}
+              ? `Add ${chosen.length} subjects`
+              : "Add subject"}
           </Button>
         </>
       }
@@ -97,7 +97,7 @@ export default function AddDirectoryDialog() {
         <FormControlLabel
           value="subfolders"
           control={<Radio size="small" />}
-          label="Each subfolder as its own directory"
+          label="Each subfolder as its own subject"
         />
         {mode === "subfolders" && (
           <div role="group" aria-label="Subfolders" className="flex flex-col pb-2 pl-7">
@@ -121,7 +121,7 @@ export default function AddDirectoryDialog() {
         <FormControlLabel
           value="whole"
           control={<Radio size="small" />}
-          label="The whole folder as one directory"
+          label="The whole folder as one subject"
         />
       </RadioGroup>
       {error && <Alert severity="error">{error}</Alert>}

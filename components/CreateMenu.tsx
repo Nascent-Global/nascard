@@ -22,16 +22,16 @@ export default function CreateMenu({ trigger }: { trigger: (props: TriggerProps)
   const openAddCard = useAppStore((s) => s.openAddCard);
   const openOcclusionDialog = useAppStore((s) => s.openOcclusionDialog);
   const openImportExport = useAppStore((s) => s.openImportExport);
-  const openCreateDeck = useDeckStore((s) => s.openDialog);
+  const createSubject = useDeckStore((s) => s.createSubject);
 
   const actions = [
     { label: "Card", hint: "A", onSelect: () => openAddCard() },
-    { label: "Deck", hint: "N", onSelect: openCreateDeck },
+    { label: "Subject", hint: "N", onSelect: createSubject },
+    ...(anchorEl && canUseDirectories()
+      ? [{ label: "Subject from folder", onSelect: () => void startAddingDirectory() }]
+      : []),
     { label: "Image occlusion", onSelect: () => openOcclusionDialog() },
     { label: "Import file", onSelect: () => openImportExport("import") },
-    ...(anchorEl && canUseDirectories()
-      ? [{ label: "Directory", onSelect: () => void startAddingDirectory() }]
-      : []),
   ];
 
   return (

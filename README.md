@@ -4,12 +4,12 @@ An offline-first, Anki-inspired flashcard app built with Next.js 15, React 19, M
 
 ## Features
 
-- **Browser-only & Offline-first**: All profiles, decks, cards, media, and review history live in IndexedDB (`nascard-db`) — no server database required.
+- **Browser-only & Offline-first**: All profiles, subjects, cards, media, and review history live in IndexedDB (`nascard-db`) — no server database required.
 - **FSRS v4.5 (default) & SM-2 Spaced Repetition**: Configurable desired retention, interval fuzz, sibling burying, leech detection/auto-suspend, undo (`Ctrl+Z`), and review logging.
 - **Rich Cards & Study Modes**: Markdown + GFM tables + syntax-highlighted code + KaTeX math, Cloze deletions, Basic + Reverse cards, Type-in-the-answer diff, Image Occlusion, offline audio/TTS, Custom Study/Cram + saved presets, and Multiple-Choice Quiz mode.
 - **Card Browser & Analytics**: Full-text search, keyboard navigation (`j`/`k`/`Enter`/`x`/`s`/`/`), live side-pane preview, bulk actions, and Anki-parity `/stats` dashboard with time-range toggle, 16-week heatmap, stacked history, true retention, hourly breakdown, and FSRS/SM-2 histograms.
-- **Import / Export & Sharing**: Single-deck `.nascard.json` export/import & compressed URL-hash share links (`/import#...`), Anki `.apkg` import & export (local `sql.js` WASM), CSV/TSV, and full backup/restore including images and audio.
-- **Directories (installed app)**: Open course folders from anywhere on your device. Each folder is a subject with its files, cards and statistics in one place, and a pinned syllabus. PDFs, images, code and Markdown open inside the app. The cards and progress are also saved to `nascard.sqlite` in the folder, so they come along when you copy or sync it to another device. Nascard never changes any other file.
+- **Import / Export & Sharing**: Single-subject `.nascard.json` export/import & compressed URL-hash share links (`/import#...`), Anki `.apkg` import & export (local `sql.js` WASM), CSV/TSV, and full backup/restore including images and audio.
+- **Library**: Everything you study is a subject, with its cards, topics and statistics in one place. In the installed app, a subject can also have a folder: connect course folders from anywhere on your device, and pin a syllabus. PDFs, images, code and Markdown open inside the app. The cards and progress are also saved to `nascard.sqlite` in the folder, so they come along when you copy or sync it to another device. Nascard never changes any other file.
 - **Multi-Platform**: Works as an installable PWA and wraps into a lightweight native WebView app via **Tauri v2** (desktop & mobile).
 
 ## Getting Started
@@ -21,7 +21,7 @@ bun run dev
 
 `dev` and `build` first copy PDF.js into `public/pdfjs/`, which is not in Git.
 
-Open [http://localhost:3000](http://localhost:3000). On first launch, a **Default** profile is created automatically. Create a deck or import one to get started. Press `?` for all keyboard shortcuts.
+Open [http://localhost:3000](http://localhost:3000). On first launch, a **Default** profile is created automatically. Create a subject or import cards to get started. Press `?` for all keyboard shortcuts.
 
 ## Scripts
 

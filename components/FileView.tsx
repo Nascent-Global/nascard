@@ -11,10 +11,10 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PushPinIcon from "@mui/icons-material/PushPin";
 import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
 import { PageMessage } from "./common";
-import { openExternally } from "./DirectoryView";
+import { openExternally } from "./FolderView";
 import MarkdownContent from "./MarkdownContent";
 import { LoadingFile, PdfViewer } from "./lazyViews";
-import { useDirectory } from "./logic/useDirectory";
+import { useSubject } from "./logic/useSubjects";
 import { isTypingTarget } from "./logic/handleKeyboard";
 import { updateDirectory } from "@/lib/db/database";
 import { LibraryError, openFileParts, readFile, type FileParts } from "@/lib/library/client";
@@ -25,7 +25,7 @@ import {
   toCodeBlock,
   type FileKind,
 } from "@/lib/library/fileKind";
-import { baseName, directoryHref, joinPath, parentPath } from "@/lib/library/paths";
+import { baseName, filesHref, joinPath, parentPath } from "@/lib/library/paths";
 import { useAppStore } from "@/store/appStore";
 
 const MB = 1024 * 1024;
@@ -76,14 +76,15 @@ async function loadContent(rootId: string, path: string): Promise<Content> {
 
 export default function FileView({ id, path }: { id: string; path: string }) {
   const router = useRouter();
-  const directory = useDirectory(id);
+  const subject = useSubject(id);
+  const directory = subject?.directory;
   const openAddCard = useAppStore((s) => s.openAddCard);
   const [content, setContent] = useState<Content | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const rootId = directory?.rootId;
   const fullPath = joinPath(directory?.path ?? "", path);
-  const folderHref = directoryHref(id, parentPath(path));
+  const folderHref = filesHref(id, parentPath(path));
 
   useEffect(() => {
     if (!rootId) return;
@@ -116,13 +117,13 @@ export default function FileView({ id, path }: { id: string; path: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [router, folderHref]);
 
-  if (directory === null) {
+  if (subject === null || directory === null) {
     return (
       <PageMessage
-        title="Directory not found"
+        title="File not found"
         action={
-          <Button variant="contained" component={Link} href="/directories">
-            Back to directories
+          <Button variant="contained" component={Link} href="/">
+            Back to library
           </Button>
         }
       />
@@ -152,7 +153,7 @@ export default function FileView({ id, path }: { id: string; path: string }) {
               title={isPinned ? "Unpin syllabus" : "Pin as syllabus"}
               aria-pressed={isPinned}
               onClick={() =>
-                void updateDirectory(id, { syllabusPath: isPinned ? undefined : path })
+                void updateDirectory(directory.id, { syllabusPath: isPinned ? undefined : path })
               }
             >
               {isPinned ? <PushPinIcon /> : <PushPinOutlinedIcon />}

@@ -92,7 +92,7 @@ export default function ProfilePicker() {
     }
     const confirmed = await confirmAction({
       title: "Delete profile?",
-      message: `"${selectedProfile.name}" and all of its decks, cards and review history will be deleted. This cannot be undone.`,
+      message: `"${selectedProfile.name}" and all of its subjects, cards and review history will be deleted. This cannot be undone.`,
       confirmLabel: "Delete profile",
       destructive: true,
     });

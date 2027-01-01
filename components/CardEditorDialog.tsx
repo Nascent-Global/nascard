@@ -147,7 +147,7 @@ export default function CardEditorDialog() {
   const handleSave = async (closeAfter: boolean) => {
     if (!profile) return;
     if (!deckId) {
-      setError("Please create or select a deck first.");
+      setError("Please create or select a subject first.");
       return;
     }
     if (!question.trim()) {
@@ -319,13 +319,13 @@ export default function CardEditorDialog() {
         </>
       }
     >
-      {decks.length === 0 && <Alert severity="warning">Create a deck first.</Alert>}
+      {decks.length === 0 && <Alert severity="warning">Create a subject first.</Alert>}
 
       {/* Deck & Note Type selectors */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <SelectField
           id="card-deck"
-          label="Deck"
+          label="Subject"
           value={deckId}
           onChange={setDeckId}
           options={decks.map((d) => ({ value: d.id, label: d.title }))}

@@ -6,12 +6,11 @@ import { useAppStore } from "@/store/appStore";
 
 const SHORTCUTS = [
   ["?", "Show this list"],
-  ["Ctrl+K", "Search for any action or deck"],
-  ["Alt+1 / 2 / 3 / 4", "Go to Decks / Browse / Stats / Quiz"],
-  ["Alt+5", "Go to Directories (installed app)"],
-  ["N", "New deck"],
+  ["Ctrl+K", "Search for any action or subject"],
+  ["Alt+1 / 2 / 3 / 4", "Go to Library / Browse / Stats / Quiz"],
+  ["N", "New subject"],
   ["[", "Collapse or expand the sidebar"],
-  ["↑ / ↓", "Move between decks, cards or quiz options"],
+  ["↑ / ↓", "Move between subjects, cards or quiz options"],
   ["← / →", "Hide or show subdecks"],
   ["Space / Enter / Tap", "Reveal card answer during study"],
   ["Space / Enter", "Go to the next quiz question"],

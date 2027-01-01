@@ -62,12 +62,11 @@ function KpiCard({ label, value, detail }: { label: string; value: ReactNode; de
 }
 
 interface StatsDashboardProps {
-  /** Only this deck and its subdecks, as a section of a directory */
+  /** Only this deck and its subdecks, as a section of a subject */
   rootDeckId?: string;
-  directoryId?: string;
 }
 
-export default function StatsDashboard({ rootDeckId, directoryId }: StatsDashboardProps) {
+export default function StatsDashboard({ rootDeckId }: StatsDashboardProps) {
   const profile = useActiveProfile();
   const decks = useProfileDecks(profile?.id);
   const [deckFilter, setDeckFilter] = useState("all");
@@ -76,8 +75,8 @@ export default function StatsDashboard({ rootDeckId, directoryId }: StatsDashboa
   const rows = useProfileRows(profile?.id);
   /** Null is every deck */
   const deckIds = useMemo(() => {
-    if (rootDeckId) return rows && getDeckAndDescendantIds(rows.decks, rootDeckId);
-    return deckFilter === "all" ? null : [deckFilter];
+    const deckId = rootDeckId ?? deckFilter;
+    return deckId === "all" ? null : rows && getDeckAndDescendantIds(rows.decks, deckId);
   }, [rows, rootDeckId, deckFilter]);
   const reviews = useReviewHistory(deckIds === undefined ? undefined : profile?.id, deckIds ?? null);
   const rolloverHour = profile?.dayRolloverHour;
@@ -151,11 +150,11 @@ export default function StatsDashboard({ rootDeckId, directoryId }: StatsDashboa
           />
           {!rootDeckId && (
             <SelectField
-              label="Deck"
+              label="Subject"
               value={deckFilter}
               onChange={setDeckFilter}
               options={[
-                { value: "all", label: "All decks" },
+                { value: "all", label: "All subjects" },
                 ...decks.map((d) => ({ value: d.id, label: d.title })),
               ]}
               className="sm:w-52"
@@ -339,16 +338,16 @@ export default function StatsDashboard({ rootDeckId, directoryId }: StatsDashboa
           </ChartCard>
         </div>
 
-        {/* Retention by Deck */}
+        {/* Retention by subject or topic */}
         {stats.byDeck.length > 0 && (
           <TableContainer component={Paper} variant="outlined" className="shrink-0">
             <Typography variant="h3" component="h2" className="px-4 py-3">
-              Retention by deck
+              {rootDeckId ? "Retention by topic" : "Retention by subject"}
             </Typography>
             <Table size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell>Deck</TableCell>
+                  <TableCell>{rootDeckId ? "Topic" : "Subject"}</TableCell>
                   <TableCell align="right">Cards</TableCell>
                   <TableCell align="right">Reviews</TableCell>
                   <TableCell align="right">Retention</TableCell>
@@ -359,7 +358,7 @@ export default function StatsDashboard({ rootDeckId, directoryId }: StatsDashboa
                   <TableRow key={row.deckId} hover>
                     <TableCell>
                       <Link
-                        href={sessionHref("study", row.deckId, directoryId)}
+                        href={sessionHref("study", row.deckId, rootDeckId)}
                         className="font-medium hover:underline"
                       >
                         {row.title}

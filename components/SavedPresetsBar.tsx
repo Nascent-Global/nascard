@@ -27,7 +27,7 @@ export default function SavedPresetsBar() {
   return (
     <section className="flex flex-col gap-3">
       <Typography variant="h3" component="h2">
-        Saved filtered decks
+        Saved custom study
       </Typography>
       <div className="flex flex-wrap gap-2">
         {presets.map((preset) => {

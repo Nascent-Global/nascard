@@ -31,7 +31,7 @@ function times(count: number, render: (index: number) => ReactNode) {
   return Array.from({ length: count }, (_, i) => render(i));
 }
 
-export function DecksSkeleton() {
+export function LibrarySkeleton() {
   return (
     <Loading className="gap-6">
       <Skeleton variant="rounded" className="h-9 w-32" />
@@ -53,8 +53,8 @@ export function DecksSkeleton() {
   );
 }
 
-/** The list of directories, and the files in one */
-export function DirectorySkeleton() {
+/** A subject with its files */
+export function SubjectSkeleton() {
   return (
     <Loading className="max-w-5xl gap-6 px-4 py-6 sm:px-8 sm:py-8">
       <Skeleton variant="rounded" className="h-9 w-48" />

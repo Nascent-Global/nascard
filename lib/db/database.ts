@@ -21,7 +21,12 @@ import {
   scheduleCardWithOptions,
   type ScheduleOptions,
 } from "@/lib/srs/sm2";
-import { getDeckLeafName, isDeckOrDescendantTitle } from "@/lib/srs/deckTree";
+import {
+  DECK_PATH_SEPARATOR,
+  getDeckAndDescendantIds,
+  getDeckLeafName,
+  isDeckOrDescendantTitle,
+} from "@/lib/srs/deckTree";
 
 export class NascardDB extends Dexie {
   profiles!: Table<Profile, string>;
@@ -67,7 +72,37 @@ export class NascardDB extends Dexie {
       deletions: "[deckId+id], deckId, id",
       deckFiles: "id",
     });
+    // "CS::Algorithms" could exist without "CS", but every subject can be opened now
+    this.version(6)
+      .stores({})
+      .upgrade(async (tx) => {
+        const decks = await tx.table<Deck, string>("decks").toArray();
+        await tx.table("decks").bulkAdd(missingSubjects(decks));
+      });
   }
+}
+
+/** The top-level decks that only exist as the first part of other names. */
+function missingSubjects(decks: Deck[]): Deck[] {
+  // Names are unique whatever their case, so "cs::Algorithms" does not get a "cs" next to "CS"
+  const keyOf = (profileId: string, title: string) => `${profileId}/${title.toLowerCase()}`;
+  const taken = new Set(decks.map((d) => keyOf(d.profileId, d.title)));
+  const missing: Deck[] = [];
+  const now = Date.now();
+  for (const { profileId, title: path } of decks) {
+    const title = path.split(DECK_PATH_SEPARATOR)[0].trim();
+    if (!title || taken.has(keyOf(profileId, title))) continue;
+    taken.add(keyOf(profileId, title));
+    missing.push({
+      id: crypto.randomUUID(),
+      profileId,
+      title,
+      description: "",
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  return missing;
 }
 
 export const db = new NascardDB();
@@ -243,11 +278,11 @@ export async function deleteProfile(id: string): Promise<void> {
 
 /**
  * Adds folders as directories and returns the new ones. Folders that are already there are skipped.
- * They get their deck from `syncDirectory`, because the folder may already hold one.
+ * Without a `deckId`, they get their deck from `syncDirectory`, as the folder may already hold one.
  */
 export async function addDirectories(
   profileId: string,
-  folders: Array<Pick<StudyDirectory, "name" | "rootId" | "path">>
+  folders: Array<Pick<StudyDirectory, "name" | "rootId" | "path" | "deckId">>
 ): Promise<StudyDirectory[]> {
   return db.transaction("rw", db.directories, async () => {
     const existing = await db.directories.toArray();
@@ -260,12 +295,13 @@ export async function addDirectories(
     const now = Date.now();
     const added = folders
       .filter(({ rootId, path }) => !known.has(`${rootId}/${path}`))
-      .map(({ name, rootId, path }, i) => ({
+      .map(({ name, rootId, path, deckId }, i) => ({
         id: crypto.randomUUID(),
         profileId,
         name,
         rootId,
         path,
+        ...(deckId && { deckId }),
         createdAt: now + i,
         updatedAt: now,
       }));
@@ -282,20 +318,20 @@ export async function updateDirectory(
   await db.directories.update(id, { ...updates, updatedAt: Date.now() });
 }
 
-/** The deck is renamed as well, unless it was given a name of its own. */
+/** Renames the subject. A folder that could not be opened yet has no deck to rename. */
 export async function renameDirectory(id: string, name: string): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error("Name is required");
   await db.transaction("rw", db.directories, db.decks, db.cards, db.deletions, async () => {
     const directory = await db.directories.get(id);
-    if (!directory) throw new Error("Directory not found");
+    if (!directory) throw new Error("Subject not found");
     const deck = directory.deckId ? await db.decks.get(directory.deckId) : undefined;
-    if (deck && getDeckLeafName(deck.title) === toDeckName(directory.name)) {
+    if (deck) {
       const parent = deck.title.slice(0, -getDeckLeafName(deck.title).length);
-      const title = parent + toDeckName(trimmed);
-      if (title !== deck.title) await updateDeck(deck.id, { title });
+      await updateDeck(deck.id, { title: parent + toDeckName(trimmed) });
+    } else {
+      await db.directories.update(id, { name: trimmed, updatedAt: Date.now() });
     }
-    await db.directories.update(id, { name: trimmed, updatedAt: Date.now() });
   });
 }
 
@@ -326,7 +362,7 @@ export async function relocateDirectory(
 ): Promise<void> {
   await db.transaction("rw", db.directories, db.deckFiles, async () => {
     const directory = await db.directories.get(id);
-    if (!directory) throw new Error("Directory not found");
+    if (!directory) throw new Error("Subject not found");
     const updatedAt = Date.now();
     // Whatever was known about the deck files belonged to the old place
     await db.deckFiles.clear();
@@ -393,8 +429,14 @@ async function reviveDeleted(ids: string[], updatedAt: number): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Decks
+// Decks. A top-level deck is a subject in the app, and the decks below it are its topics.
 // ---------------------------------------------------------------------------
+
+/** Call this in the same transaction as whatever writes decks. */
+export async function ensureSubjects(profileId: string): Promise<void> {
+  const decks = await db.decks.where("profileId").equals(profileId).toArray();
+  await db.decks.bulkAdd(missingSubjects(decks));
+}
 
 export async function createDeck(params: {
   profileId: string;
@@ -408,14 +450,7 @@ export async function createDeck(params: {
     .map((s) => s.trim())
     .filter(Boolean)
     .join("::");
-  if (!title) throw new Error("Deck title is required");
-
-  const dup = await db.decks
-    .where("profileId")
-    .equals(params.profileId)
-    .filter((d) => d.title.toLowerCase() === title.toLowerCase())
-    .first();
-  if (dup) throw new Error(`A deck named "${title}" already exists in this profile`);
+  if (!title) throw new Error("Name is required");
 
   const now = Date.now();
   const deck: Deck = {
@@ -428,11 +463,20 @@ export async function createDeck(params: {
     createdAt: now,
     updatedAt: now,
   };
-  await db.decks.add(deck);
+  await db.transaction("rw", db.decks, async () => {
+    const dup = await db.decks
+      .where("profileId")
+      .equals(params.profileId)
+      .filter((d) => d.title.toLowerCase() === title.toLowerCase())
+      .first();
+    if (dup) throw new Error(`"${title}" already exists in this profile`);
+    await db.decks.add(deck);
+    await ensureSubjects(params.profileId);
+  });
   return deck;
 }
 
-/** A new title also moves the subdecks along. */
+/** A new title also moves the subdecks along, and renames the directory. */
 export async function updateDeck(
   id: string,
   updates: {
@@ -442,9 +486,9 @@ export async function updateDeck(
     dailyReviewLimit?: number | undefined;
   }
 ): Promise<void> {
-  await db.transaction("rw", db.decks, db.cards, db.deletions, async () => {
+  await db.transaction("rw", db.decks, db.cards, db.directories, db.deletions, async () => {
     const existing = await db.decks.get(id);
-    if (!existing) throw new Error("Deck not found");
+    if (!existing) throw new Error("Subject not found");
     const updatedAt = Date.now();
 
     if (updates.title !== undefined) {
@@ -453,11 +497,16 @@ export async function updateDeck(
         .map((s) => s.trim())
         .filter(Boolean)
         .join("::");
-      if (!title) throw new Error("Deck title is required");
+      if (!title) throw new Error("Name is required");
       if (title !== existing.title) await moveDeckTree(existing, title, updatedAt);
       updates = { ...updates, title };
     }
     await db.decks.update(id, { ...updates, updatedAt });
+    if (updates.title !== undefined && updates.title !== existing.title) {
+      const name = getDeckLeafName(updates.title);
+      await db.directories.where("deckId").equals(id).modify({ name, updatedAt });
+      await ensureSubjects(existing.profileId);
+    }
   });
 }
 
@@ -471,7 +520,7 @@ async function moveDeckTree(root: Deck, title: string, now: number): Promise<voi
   const taken = new Set(before.filter((d) => !moved.has(d.id)).map((d) => d.title.toLowerCase()));
   for (const deck of moved.values()) {
     if (taken.has(deck.title.toLowerCase())) {
-      throw new Error(`A deck named "${deck.title}" already exists in this profile`);
+      throw new Error(`"${deck.title}" already exists in this profile`);
     }
   }
   const after = before.map((d) => moved.get(d.id) ?? d);
@@ -491,36 +540,48 @@ async function moveDeckTree(root: Deck, title: string, now: number): Promise<voi
   );
 }
 
-/** Subdecks stay. The deck of a directory can only be deleted once the directory is removed. */
-export async function deleteDeck(id: string): Promise<void> {
-  await db.transaction("rw", db.decks, db.cards, db.reviews, db.directories, db.deletions, async () => {
-    const directory = await db.directories.where("deckId").equals(id).first();
-    if (directory) {
-      throw new Error(`Remove the directory "${directory.name}" before deleting its deck`);
+/**
+ * Deletes a deck with its subdecks and cards, and disconnects their folders. The files stay, so
+ * adding a folder again brings its cards back. Returns the roots that nothing uses any more.
+ */
+export async function deleteDeck(id: string): Promise<string[]> {
+  return db.transaction("rw", db.tables, async () => {
+    const deck = await db.decks.get(id);
+    if (!deck) return [];
+    const own = await db.decks.where("profileId").equals(deck.profileId).toArray();
+    const deckIds = getDeckAndDescendantIds(own, id);
+
+    const freeRoots: string[] = [];
+    for (const directoryId of await db.directories.where("deckId").anyOf(deckIds).primaryKeys()) {
+      const root = await removeDirectory(directoryId);
+      if (root) freeRoots.push(root);
     }
-    const cardIds = await db.cards.where("deckId").equals(id).primaryKeys();
+
+    const cards = await db.cards.where("deckId").anyOf(deckIds).toArray();
     await recordDeletions(
-      [id, ...cardIds].map((rowId) => ({ id: rowId, deckId: id })),
+      [...deckIds.map((deckId) => ({ id: deckId, deckId })), ...cards],
       Date.now()
     );
-    // Adding its folder again later must bring all cards back
-    await db.deletions.where("deckId").equals(id).delete();
-    await db.reviews.where("deckId").equals(id).delete();
-    await db.cards.where("deckId").equals(id).delete();
-    await db.decks.delete(id);
+    await db.deletions.where("deckId").anyOf(deckIds).delete();
+    await db.reviews.where("deckId").anyOf(deckIds).delete();
+    await db.cards.where("deckId").anyOf(deckIds).delete();
+    await db.decks.bulkDelete(deckIds);
+    return freeRoots;
   });
 }
 
-export async function resetDeckProgress(deckId: string): Promise<void> {
+/** Includes its subdecks. */
+export async function resetDeckProgress(rootDeckId: string): Promise<void> {
   const now = Date.now();
   await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
-    const reviewIds = await db.reviews.where("deckId").equals(deckId).primaryKeys();
-    await recordDeletions(
-      reviewIds.map((id) => ({ id, deckId })),
-      now
-    );
-    await db.reviews.bulkDelete(reviewIds);
-    const cards = await db.cards.where("deckId").equals(deckId).toArray();
+    const root = await db.decks.get(rootDeckId);
+    if (!root) return;
+    const own = await db.decks.where("profileId").equals(root.profileId).toArray();
+    const deckIds = getDeckAndDescendantIds(own, rootDeckId);
+    const reviews = await db.reviews.where("deckId").anyOf(deckIds).toArray();
+    await recordDeletions(reviews, now);
+    await db.reviews.bulkDelete(reviews.map((r) => r.id));
+    const cards = await db.cards.where("deckId").anyOf(deckIds).toArray();
     const reset = cards.map((c) => ({
       ...c,
       ...createInitialCardFields(c.createdAt),
@@ -635,7 +696,7 @@ export async function moveCards(ids: string[], targetDeckId: string): Promise<vo
   if (ids.length === 0) return;
   await db.transaction("rw", db.decks, db.cards, db.reviews, db.deletions, async () => {
     const target = await db.decks.get(targetDeckId);
-    if (!target) throw new Error("Target deck not found");
+    if (!target) throw new Error("Subject not found");
     const now = Date.now();
     const cards = await db.cards.where("id").anyOf(ids).toArray();
     ids = cards.filter((c) => c.deckId !== targetDeckId).map((c) => c.id);
@@ -774,7 +835,7 @@ export async function undoReview(previousCard: Card, reviewLogId: string): Promi
 
 export async function buildSharedDeckPayload(deckId: string): Promise<SharedDeckPayload> {
   const deck = await db.decks.get(deckId);
-  if (!deck) throw new Error("Deck not found");
+  if (!deck) throw new Error("Subject not found");
   const cards = await db.cards.where("deckId").equals(deckId).toArray();
 
   return {
@@ -801,7 +862,7 @@ export async function importSharedDeckPayload(
   overrideTitle?: string
 ): Promise<{ deck: Deck; cardCount: number }> {
   let title = (overrideTitle ?? payload.deck.title).trim();
-  if (!title) title = "Imported Deck";
+  if (!title) title = "Imported cards";
 
   // Deduplicate deck name cleanly so importing a friend's deck never fails on collision
   const existingDecks = await db.decks.where("profileId").equals(profileId).toArray();
@@ -1023,6 +1084,9 @@ export async function restoreDatabase(
       if (payload.savedPresets?.length) await db.savedPresets.bulkPut(payload.savedPresets);
       if (payload.directories?.length) await putNewer(db.directories, payload.directories);
       if (media?.length) await db.media.bulkPut(media);
+      for (const profileId of await db.profiles.toCollection().primaryKeys()) {
+        await ensureSubjects(profileId);
+      }
       return restoredCards.length;
     }
   );

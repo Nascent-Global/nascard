@@ -11,23 +11,24 @@ export function parentPath(path: string): string {
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 }
 
-export function directoryHref(id: string, path = ""): string {
-  return `/directories?${new URLSearchParams({ id, ...(path && { path }) })}`;
+/** Where a subject opens: on its files if it has a folder, otherwise on its cards. */
+export function subjectHref(id: string, hasFolder: boolean): string {
+  return hasFolder ? filesHref(id) : sectionHref("cards", id);
+}
+
+export function filesHref(id: string, path = ""): string {
+  return `/subject?${new URLSearchParams({ id, ...(path && { path }) })}`;
 }
 
 export function fileHref(id: string, path: string): string {
-  return `/directories/file?${new URLSearchParams({ id, path })}`;
+  return `/subject/file?${new URLSearchParams({ id, path })}`;
 }
 
 export function sectionHref(section: "cards" | "stats", id: string): string {
-  return `/directories/${section}?${new URLSearchParams({ id })}`;
+  return `/subject/${section}?${new URLSearchParams({ id })}`;
 }
 
-/** With a directory, the session leads back to it instead of to the decks. */
-export function sessionHref(
-  kind: "study" | "quiz",
-  deckId: string,
-  directoryId?: string
-): string {
-  return `/${kind}?${new URLSearchParams({ deckId, ...(directoryId && { directoryId }) })}`;
+/** With a subject, the session leads back to it instead of to the library. */
+export function sessionHref(kind: "study" | "quiz", deckId: string, subjectId?: string): string {
+  return `/${kind}?${new URLSearchParams({ deckId, ...(subjectId && { subjectId }) })}`;
 }

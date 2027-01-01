@@ -41,7 +41,7 @@ export const ProfileInputSchema = z.object({
 });
 
 export const DeckInputSchema = z.object({
-  title: z.string().trim().min(1, "Deck title is required").max(120),
+  title: z.string().trim().min(1, "Name is required").max(120),
   description: z.string().trim().max(500).default(""),
   dailyNewLimit: z.number().int().min(0).max(9999).optional(),
   dailyReviewLimit: z.number().int().min(0).max(9999).optional(),
@@ -49,7 +49,7 @@ export const DeckInputSchema = z.object({
 });
 
 export const CardInputSchema = z.object({
-  deckId: z.string().min(1, "Please select a deck"),
+  deckId: z.string().min(1, "Please select a subject"),
   profileId: z.string().min(1),
   question: z.string().trim().min(1, "Front content is required"),
   answer: z.string().trim().default(""),

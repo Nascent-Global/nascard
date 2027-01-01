@@ -24,6 +24,7 @@ import type { StudyDirectory } from "@/lib/db/types";
 import { buildDeckFile, hashContent, openDeckFile } from "../deckFile";
 import { readDeckContent } from "../deckMerge";
 import { syncDirectory } from "../deckSync";
+import { connectFolder } from "@/store/directoryStore";
 
 /** One shared folder per path, as if a sync program kept it equal on all devices */
 const disk = vi.hoisted(() => ({
@@ -177,19 +178,21 @@ describe("the deck of a directory", () => {
     expect((await db.decks.get(lab.id))!.title).toBe("Distributed::Lab");
   });
 
-  it("cannot be deleted before its directory, and comes back with the folder", async () => {
+  it("is deleted together with its subdecks, and comes back with the folder", async () => {
     const directory = await addDirectory();
     await addCard(directory.deckId!, "kept");
+    const { profileId } = directory;
+    const lab = await createDeck({ profileId, title: "DS::Lab" });
+    await addCard(lab.id, "in lab");
     await syncDirectory(directory.id);
-    await expect(deleteDeck(directory.deckId!)).rejects.toThrow("Remove the directory");
-
-    await removeDirectory(directory.id);
     tick();
-    await deleteDeck(directory.deckId!);
+    expect(await deleteDeck(directory.deckId!)).toEqual(["root-a"]);
     expect(await questions()).toEqual([]);
+    expect(await db.decks.count()).toBe(0);
+    expect(await db.directories.count()).toBe(0);
     tick();
     expect((await addDirectory()).deckId).toBe(directory.deckId);
-    expect(await questions()).toEqual(["kept"]);
+    expect(await questions()).toEqual(["in lab", "kept"]);
   });
 
   it("cannot be used by two profiles", async () => {
@@ -203,6 +206,46 @@ describe("the deck of a directory", () => {
     const [copy] = await addDirectories("p2", [{ ...folder, rootId: "copy" }]);
     await syncDirectory(copy.id);
     expect(await db.deckFiles.get(copy.id)).toMatchObject({ problem: "other_profile" });
+  });
+});
+
+describe("connecting a folder to a subject", () => {
+  it("keeps its cards and saves them there, and disconnecting keeps them too", async () => {
+    const { id: profileId } = (await db.profiles.toCollection().first())!;
+    const deck = await createDeck({ profileId, title: "Spanish" });
+    await addCard(deck.id, "hola");
+    await connectFolder(deck.id, { id: "" });
+    const directory = (await db.directories.toCollection().first())!;
+    expect(directory).toMatchObject({ name: "Spanish", deckId: deck.id });
+    expect(disk.files.has("")).toBe(true);
+    await expect(connectFolder(deck.id, { id: "" })).rejects.toThrow("already connected");
+
+    await removeDirectory(directory.id);
+    expect(await questions()).toEqual(["hola"]);
+  });
+
+  it("changes nothing when the folder belongs to another subject", async () => {
+    const other = await addDirectory();
+    await addCard(other.deckId!, "ds");
+    await syncDirectory(other.id);
+    const saved = disk.files.get("DS")!;
+    disk.files.set("", saved);
+    const deck = await createDeck({ profileId: other.profileId, title: "Spanish" });
+    await expect(connectFolder(deck.id, { id: "copy" })).rejects.toThrow("another subject");
+    expect(await db.directories.count()).toBe(1);
+    expect(disk.files.get("")).toBe(saved);
+    expect(await questions()).toEqual(["ds"]);
+  });
+
+  it("finds the top level of a topic that comes from another device", async () => {
+    const directory = await addDirectory();
+    await updateDeck(directory.deckId!, { title: "Semester 8::DS" });
+    await sync("a");
+    await on("b");
+    await addDirectory();
+    const titles = (await db.decks.toArray()).map((d) => d.title).sort();
+    expect(titles).toEqual(["Semester 8", "Semester 8::DS"]);
+    await settle();
   });
 });
 

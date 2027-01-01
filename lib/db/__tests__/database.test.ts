@@ -208,11 +208,11 @@ describe("directories", () => {
     expect(await db.directories.get(first.id)).not.toHaveProperty("syllabusPath");
   });
 
-  it("protects its deck, and goes away with its profile", async () => {
+  it("follows the name of its deck, and goes away with its profile", async () => {
     const [first] = await addDirectories(profile.id, subjects);
     await updateDirectory(first.id, { deckId: deck.id });
-    await expect(deleteDeck(deck.id)).rejects.toThrow("Remove the directory");
-    expect(await db.cards.count()).toBe(1);
+    await updateDeck(deck.id, { title: "Life Science" });
+    expect(await db.directories.get(first.id)).toMatchObject({ name: "Life Science" });
 
     await db.profiles.add({ ...profile, id: "p2", name: "Second" });
     await deleteProfile(profile.id);
@@ -271,7 +271,53 @@ describe("renaming a deck", () => {
   });
 });
 
+const titlesOf = async (from: NascardDB) => (await from.decks.toArray()).map((d) => d.title).sort();
+
+describe("subjects", () => {
+  const titles = () => titlesOf(db);
+
+  it("exist for every topic", async () => {
+    await createDeck({ profileId: profile.id, title: "CS::Algorithms::Graphs" });
+    expect(await titles()).toEqual(["Biology", "CS", "CS::Algorithms::Graphs"]);
+    // Names are unique whatever their case
+    await createDeck({ profileId: profile.id, title: "cs::Sorting" });
+    expect(await titles()).not.toContain("cs");
+  });
+
+  it("are added when an old backup without them is restored", async () => {
+    const { payload } = await exportDatabase();
+    payload.decks[0].title = "Science::Biology";
+    await restoreDatabase(payload, null, "replace");
+    expect(await titles()).toEqual(["Science", "Science::Biology"]);
+  });
+
+  it("are deleted with their topics, cards and reviews", async () => {
+    const cells = await createDeck({ profileId: profile.id, title: "Biology::Cells" });
+    await createCard({ profileId: profile.id, deckId: cells.id, question: "Q", answer: "A" });
+    await review(later());
+    await createDeck({ profileId: profile.id, title: "Biology 2" });
+    await deleteDeck(deck.id);
+    expect(await titles()).toEqual(["Biology 2"]);
+    expect(await db.cards.count()).toBe(0);
+    expect(await db.reviews.count()).toBe(0);
+  });
+});
+
 describe("migrations", () => {
+  it("adds missing subjects to version 5, and changes nothing else", async () => {
+    db.close();
+    await Dexie.delete("nascard-db");
+    const old = new Dexie("nascard-db");
+    old.version(5).stores({ decks: "id, profileId, [profileId+title], createdAt" });
+    const topic = { ...deck, title: "CS::Algorithms" };
+    await old.table("decks").bulkAdd([topic, { ...deck, id: "b" }]);
+    old.close();
+
+    await db.open();
+    expect(await titlesOf(db)).toEqual(["Biology", "CS", "CS::Algorithms"]);
+    expect(await db.decks.get(deck.id)).toEqual(topic);
+  });
+
   it("keeps cards and reviews from the first version of the database", async () => {
     const { reviewLog } = await review(later());
     const saved = (await db.cards.get(card.id))!;
