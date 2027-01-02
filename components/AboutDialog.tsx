@@ -37,9 +37,23 @@ const SHORTCUTS = [
   ["Ctrl+Shift+F", "Toggle Full Screen"],
 ] as const;
 
+function isMac() {
+    return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+}
+
+function formatKeys(keys: string, mac: boolean) {
+    if (!mac) return keys;
+    return keys.split("Ctrl").flatMap((part, i) =>
+        i === 0
+        ? [part]
+        : [<span key={i} className="font-sans text-[0.8125rem] leading-none">⌘</span>, part]
+    );
+}
+
 export default function AboutDialog() {
   const isOpen = useAppStore((s) => s.isAboutOpen);
-  const setOpen = useAppStore((s) => s.setAboutOpen);
+    const setOpen = useAppStore((s) => s.setAboutOpen);
+    const mac = isMac();
 
   return (
     <AppDialog
@@ -54,7 +68,7 @@ export default function AboutDialog() {
             className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border py-2 text-sm last:border-b-0"
           >
             <dt>
-              <Kbd>{keys}</Kbd>
+              <Kbd>{formatKeys(keys, mac)}</Kbd>
             </dt>
             <dd className="text-muted-foreground">{desc}</dd>
           </div>
