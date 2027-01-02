@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { addDirectories, db, removeDirectory } from "@/lib/db/database";
 import { forgetRoot, pickFolder, type PickedFolder } from "@/lib/library/client";
-import { syncDirectory } from "@/lib/library/deckSync";
+import { syncDirectory } from "@/lib/library/sync";
 import { getDeckLeafName } from "@/lib/srs/deckTree";
 import { useAppStore } from "./appStore";
 

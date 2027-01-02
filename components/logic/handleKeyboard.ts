@@ -6,7 +6,6 @@ import { useProfileDialogStore } from "@/store/useProfileDialogStore";
 import { useAppStore } from "@/store/appStore";
 import { toggleFullScreen } from "./fullScreen";
 import { exportDatabase } from "@/lib/db/database";
-import { buildBackupZip, formatBackupFilename } from "@/lib/io/backup";
 import { saveFile } from "@/lib/io/saveFile";
 
 /** True when a key press belongs to a field, dropdown, menu or dialog rather than the page. */
@@ -37,6 +36,7 @@ const PAGE_SHORTCUTS = ["/", "/browse", "/stats", "/quiz"];
 export async function createBackup() {
   const { toast, setLastBackupAt } = useAppStore.getState();
   try {
+    const { buildBackupZip, formatBackupFilename } = await import("@/lib/io/backup");
     const { payload, media } = await exportDatabase();
     const saved = await saveFile(formatBackupFilename(), await buildBackupZip(payload, media));
     if (saved) {

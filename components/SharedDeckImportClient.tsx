@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Button from "@mui/material/Button";
 import Paper from "@mui/material/Paper";
@@ -9,6 +8,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import DownloadIcon from "@mui/icons-material/DownloadOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlined";
+import Link from "./AppLink";
 import { PageMessage } from "./common";
 import { SessionSkeleton } from "./skeletons";
 import MarkdownContent from "./MarkdownContent";

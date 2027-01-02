@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "next/navigation";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import Button from "@mui/material/Button";
@@ -13,6 +22,7 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import CloseIcon from "@mui/icons-material/Close";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import SearchIcon from "@mui/icons-material/Search";
@@ -41,6 +51,7 @@ import { useAppStore } from "@/store/appStore";
 import { confirmAction } from "@/store/confirmStore";
 import { useActiveProfile, useProfileDecks } from "./logic/useActiveProfile";
 import { useProfileRows } from "./logic/useProfileRows";
+import type { Card } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
 
 type SortField = "createdAt" | "due" | "interval" | "lapses";
@@ -67,6 +78,110 @@ function stripMarkdownPreview(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Remembers the text made from a card. A changed card is a new object, so it is never outdated. */
+function perCard(create: (card: Card) => string): (card: Card) => string {
+  const known = new WeakMap<Card, string>();
+  return (card) => {
+    let text = known.get(card);
+    if (text === undefined) {
+      text = create(card);
+      known.set(card, text);
+    }
+    return text;
+  };
+}
+
+const previewOf = perCard((card) => stripMarkdownPreview(card.question));
+const searchTextOf = perCard((card) =>
+  `${card.question} ${card.answer} ${card.tags.join(" ")}`.toLowerCase(),
+);
+
+interface CardRowProps {
+  card: Card;
+  deckTitle: string;
+  index: number;
+  height: number;
+  top: number;
+  isCurrent: boolean;
+  isSelected: boolean;
+  onFocus: (id: string) => void;
+  onClick: (id: string) => void;
+  onEdit: (id: string) => void;
+  onToggle: (id: string) => void;
+}
+
+const CardRow = memo(function CardRow({
+  card,
+  deckTitle,
+  index,
+  height,
+  top,
+  isCurrent,
+  isSelected,
+  onFocus,
+  onClick,
+  onEdit,
+  onToggle,
+}: CardRowProps) {
+  const preview = previewOf(card);
+  return (
+    <div
+      id={`card-row-${card.id}`}
+      data-card-row=""
+      role="row"
+      aria-rowindex={index + 2}
+      aria-selected={isSelected}
+      // One tab stop for the whole list; arrow keys move between rows
+      tabIndex={isCurrent ? 0 : -1}
+      onFocus={() => onFocus(card.id)}
+      onClick={() => onClick(card.id)}
+      onDoubleClick={() => onEdit(card.id)}
+      style={{ height, transform: `translateY(${top}px)` }}
+      className={cn(
+        "absolute inset-x-0 top-0 flex cursor-pointer items-center gap-2 border-b border-border pr-5 pl-2 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:pl-3",
+        isCurrent ? "lg:bg-selected" : "hover:bg-muted",
+      )}
+    >
+      <span role="gridcell" onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          size="small"
+          tabIndex={isCurrent ? 0 : -1}
+          checked={isSelected}
+          onChange={() => onToggle(card.id)}
+          slotProps={{ input: { "aria-label": `Select card ${preview}` } }}
+        />
+      </span>
+      <div role="gridcell" className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span
+            className={cn(
+              "truncate font-medium",
+              card.suspended && "text-muted-foreground",
+            )}
+          >
+            {preview}
+          </span>
+          {card.isStarred && (
+            <StarIcon
+              className="shrink-0 text-base text-hard"
+              titleAccess="Starred"
+            />
+          )}
+        </div>
+        <div className="truncate text-xs text-muted-foreground">
+          {deckTitle}
+        </div>
+      </div>
+      <span
+        role="gridcell"
+        className="shrink-0 text-right text-xs text-muted-foreground tabular-nums"
+      >
+        {card.suspended ? "Suspended" : formatDueRelative(card)}
+      </span>
+    </div>
+  );
+});
 
 /** With `rootDeckId` it only shows that deck and its subdecks, as a section of another page. */
 export default function CardBrowser({ rootDeckId }: { rootDeckId?: string }) {
@@ -126,30 +241,30 @@ export default function CardBrowser({ rootDeckId }: { rootDeckId?: string }) {
 
   const dayEnd = getStudyDayStart(Date.now(), profile?.dayRolloverHour) + DAY_MS;
 
+  // Apart from the filters, so that typing does not sort everything again
+  const sortedCards = useMemo(
+    () =>
+      [...(cards ?? [])].sort((a, b) =>
+        sortAsc ? a[sortField] - b[sortField] : b[sortField] - a[sortField],
+      ),
+    [cards, sortField, sortAsc],
+  );
+
+  // The list follows when there is time, so that typing never waits for it
+  const deferredQuery = useDeferredValue(query);
   const filteredCards = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const deckIds =
       deckPath === null
         ? null
         : new Set(decks.filter((d) => isDeckOrDescendantTitle(d.title, deckPath)).map((d) => d.id));
-    const list = (cards ?? []).filter((c) => {
+    return sortedCards.filter((c) => {
       if (deckIds && !deckIds.has(c.deckId)) return false;
       if (!matchesState(c, stateFilter, dayEnd)) return false;
       if (tagFilter !== null && !c.tags.includes(tagFilter)) return false;
-      if (q) {
-        const hay = `${c.question} ${c.answer} ${c.tags.join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      return !q || searchTextOf(c).includes(q);
     });
-
-    list.sort((a, b) => {
-      const av = a[sortField];
-      const bv = b[sortField];
-      return sortAsc ? av - bv : bv - av;
-    });
-    return list;
-  }, [cards, decks, deckPath, stateFilter, tagFilter, dayEnd, query, sortField, sortAsc]);
+  }, [sortedCards, decks, deckPath, stateFilter, tagFilter, dayEnd, deferredQuery]);
 
   // Keep focused card pointing to a visible row
   useEffect(() => {
@@ -210,6 +325,16 @@ export default function CardBrowser({ rootDeckId }: { rootDeckId?: string }) {
       .getElementById(`card-row-${filteredCards[focusedIndex].id}`)
       ?.focus({ preventScroll: true });
   }, [focusRequest, focusedIndex, filteredCards, virtualizer]);
+
+  /** Small screens have no room for the details of the current card */
+  const hasDetails = useMediaQuery("(min-width: 1024px)", { noSsr: true });
+  const handleRowClick = useCallback(
+    (id: string) => {
+      setFocusedId(id);
+      if (!hasDetails) openEditCard(id);
+    },
+    [hasDetails, openEditCard],
+  );
 
   const toggleRow = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -330,11 +455,6 @@ export default function CardBrowser({ rootDeckId }: { rootDeckId?: string }) {
     filtersButtonRef.current?.focus();
   };
 
-  const handleRowClick = (id: string) => {
-    setFocusedId(id);
-    // There is no preview pane on small screens, so go straight to the card
-    if (!window.matchMedia("(min-width: 1024px)").matches) openEditCard(id);
-  };
 
   const allVisibleSelected =
     filteredCards.length > 0 && filteredCards.every((c) => selectedIds.has(c.id));
@@ -606,64 +726,21 @@ export default function CardBrowser({ rootDeckId }: { rootDeckId?: string }) {
             <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
               {virtualizer.getVirtualItems().map((item) => {
                 const card = filteredCards[item.index];
-                const preview = stripMarkdownPreview(card.question);
-                const isCurrent = focusedId === card.id;
                 return (
-                  <div
+                  <CardRow
                     key={item.key}
-                    id={`card-row-${card.id}`}
-                    data-card-row=""
-                    role="row"
-                    aria-rowindex={item.index + 2}
-                    aria-selected={selectedIds.has(card.id)}
-                    // One tab stop for the whole list; arrow keys move between rows
-                    tabIndex={isCurrent ? 0 : -1}
-                    onFocus={() => setFocusedId(card.id)}
-                    onClick={() => handleRowClick(card.id)}
-                    onDoubleClick={() => openEditCard(card.id)}
-                    style={{ height: item.size, transform: `translateY(${item.start}px)` }}
-                    className={cn(
-                      "absolute inset-x-0 top-0 flex cursor-pointer items-center gap-2 border-b border-border pr-5 pl-2 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:pl-3",
-                      isCurrent ? "lg:bg-selected" : "hover:bg-muted",
-                    )}
-                  >
-                    <span role="gridcell" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox
-                        size="small"
-                        tabIndex={isCurrent ? 0 : -1}
-                        checked={selectedIds.has(card.id)}
-                        onChange={() => toggleRow(card.id)}
-                        slotProps={{ input: { "aria-label": `Select card ${preview}` } }}
-                      />
-                    </span>
-                    <div role="gridcell" className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "truncate font-medium",
-                            card.suspended && "text-muted-foreground",
-                          )}
-                        >
-                          {preview}
-                        </span>
-                        {card.isStarred && (
-                          <StarIcon
-                            className="shrink-0 text-base text-hard"
-                            titleAccess="Starred"
-                          />
-                        )}
-                      </div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {deckNameMap.get(card.deckId) ?? "—"}
-                      </div>
-                    </div>
-                    <span
-                      role="gridcell"
-                      className="shrink-0 text-right text-xs text-muted-foreground tabular-nums"
-                    >
-                      {card.suspended ? "Suspended" : formatDueRelative(card)}
-                    </span>
-                  </div>
+                    card={card}
+                    deckTitle={deckNameMap.get(card.deckId) ?? "—"}
+                    index={item.index}
+                    height={item.size}
+                    top={item.start}
+                    isCurrent={focusedId === card.id}
+                    isSelected={selectedIds.has(card.id)}
+                    onFocus={setFocusedId}
+                    onClick={handleRowClick}
+                    onEdit={openEditCard}
+                    onToggle={toggleRow}
+                  />
                 );
               })}
             </div>
@@ -671,11 +748,13 @@ export default function CardBrowser({ rootDeckId }: { rootDeckId?: string }) {
         </div>
       </section>
 
-      <CardDetails
-        card={focusedCard}
-        deckTitle={focusedCard ? (deckNameMap.get(focusedCard.deckId) ?? "") : ""}
-        onEdit={openEditCard}
-      />
+      {hasDetails && (
+        <CardDetails
+          card={focusedCard}
+          deckTitle={focusedCard ? (deckNameMap.get(focusedCard.deckId) ?? "") : ""}
+          onEdit={openEditCard}
+        />
+      )}
     </div>
   );
 }

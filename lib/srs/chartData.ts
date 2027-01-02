@@ -1,5 +1,5 @@
 import type { ReviewLog } from "@/lib/db/types";
-import { getStudyDayStart, type DayBucket } from "./sm2";
+import { getStudyDayStart, studyDayLookup, type DayBucket } from "./sm2";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -93,9 +93,10 @@ export function countReviewsByDay(
     const dayStart = today - (days - 1 - i) * DAY_MS;
     return { label: "", dayStart, count: 0 };
   });
+  const dayStartOf = studyDayLookup(rolloverHour);
   for (const { reviewedAt } of reviews) {
     // Rounding absorbs the hour that a clock change adds or removes
-    const age = Math.round((today - getStudyDayStart(reviewedAt, rolloverHour)) / DAY_MS);
+    const age = Math.round((today - dayStartOf(reviewedAt)) / DAY_MS);
     const bucket = buckets[days - 1 - age];
     if (bucket) bucket.count++;
   }

@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -24,6 +23,7 @@ import SearchIcon from "@mui/icons-material/Search";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import SidebarIcon from "@mui/icons-material/ViewSidebarOutlined";
 import StyleIcon from "@mui/icons-material/StyleOutlined";
+import Link from "./AppLink";
 import BrandLogo from "./BrandLogo";
 import CreateMenu from "./CreateMenu";
 import { Kbd } from "./common";
@@ -32,6 +32,7 @@ import { toggleFullScreen } from "./logic/fullScreen";
 import { createBackup, useGlobalShortcuts } from "./logic/handleKeyboard";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { useDeckOverview } from "./logic/useDeckOverview";
+import { useIsHydrated } from "./logic/useIsHydrated";
 import { useDirectories } from "./logic/useSubjects";
 import { subjectHref } from "@/lib/library/paths";
 import { countWaiting, directoriesWithoutDeck } from "@/lib/library/subjects";
@@ -421,6 +422,10 @@ function MobileNav() {
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  // The exported HTML holds the bars of a phone for every device, and CSS hides them on others.
+  // Once the device is known, only what it shows is kept.
+  const isHydrated = useIsHydrated();
+  const isPhone = useMediaQuery((theme: Theme) => theme.breakpoints.down("sm"), { noSsr: true });
 
   useGlobalShortcuts();
 
@@ -437,9 +442,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <Sidebar />
+      {isHydrated ? (
+        !isPhone && <Sidebar />
+      ) : (
+        <div className="hidden w-16 shrink-0 border-r border-border bg-muted sm:block lg:w-58 [[data-sidebar=collapsed]_&]:w-16" />
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <MobileTopBar />
+        {(!isHydrated || isPhone) && <MobileTopBar />}
         <main
           id="main"
           tabIndex={-1}
@@ -451,7 +460,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <div aria-hidden="true" className="h-24 shrink-0 sm:hidden" />
           )}
         </main>
-        <MobileNav />
+        {(!isHydrated || isPhone) && <MobileNav />}
       </div>
     </div>
   );

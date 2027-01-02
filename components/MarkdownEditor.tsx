@@ -36,6 +36,7 @@ import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import MarkdownContent from "./MarkdownContent";
 import { saveMediaBlob } from "@/lib/db/database";
 import { livePreview, setEditorFocused } from "@/lib/editor/livePreview";
+import "katex/dist/katex.min.css";
 import { useAppStore } from "@/store/appStore";
 import { cn } from "@/lib/utils";
 

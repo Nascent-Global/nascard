@@ -75,6 +75,11 @@ export function useProfileRows(profileId: string | undefined): Snapshot<ProfileR
   return useSyncExternalStore(rows?.subscribe ?? never, rows?.get ?? nothing, nothing);
 }
 
+/** Reads the rows early, while the page that shows them is still starting. */
+export function preloadProfileRows(profileId: string) {
+  profileRows(profileId).preload();
+}
+
 /** Every review of a profile, or of some of its decks. Undefined while loading. */
 export function useReviewHistory(
   profileId: string | undefined,

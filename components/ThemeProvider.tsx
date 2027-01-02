@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider as MuiThemeProvider, useColorScheme } from "@mui/material/styles";
-import { SplashScreen } from "./skeletons";
+import { preloadProfileRows } from "./logic/useProfileRows";
 import { theme } from "@/lib/theme/theme";
 import { db, ensureDefaultProfile } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
@@ -19,6 +19,12 @@ async function keepDataFromEviction() {
   } catch {
     // Not available here, for example in a private window
   }
+}
+
+// The cards of a large library take a while to read, so start before the interface does
+if (typeof window !== "undefined") {
+  const { activeProfileId } = useAppStore.getState();
+  if (activeProfileId) preloadProfileRows(activeProfileId);
 }
 
 /** The app store owns the theme preference; this passes it on to MUI. */
@@ -39,7 +45,6 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
   const zoomLevel = useAppStore((s) => s.zoomLevel);
   const activeProfileId = useAppStore((s) => s.activeProfileId);
   const setActiveProfileId = useAppStore((s) => s.setActiveProfileId);
-  const [hydrated, setHydrated] = useState(false);
 
   // Sync zoom level via root font-size scaling
   useEffect(() => {
@@ -63,8 +68,6 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
         }
       } catch (err) {
         console.error("Failed to initialize IndexedDB:", err);
-      } finally {
-        if (!cancelled) setHydrated(true);
       }
       void keepDataFromEviction();
     })();
@@ -90,11 +93,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
     <MuiThemeProvider theme={theme} defaultMode="system" disableTransitionOnChange>
       <CssBaseline />
       <ColorSchemeSync />
-      {hydrated ? (
-        children
-      ) : (
-        <SplashScreen />
-      )}
+      {children}
     </MuiThemeProvider>
   );
 }

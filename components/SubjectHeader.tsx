@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import Alert from "@mui/material/Alert";
 import Breadcrumbs from "@mui/material/Breadcrumbs";
@@ -10,6 +9,7 @@ import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
+import Link from "./AppLink";
 import { DECK_FILE_PROBLEMS } from "./SubjectOptionsDialog";
 import { db } from "@/lib/db/database";
 import { filesHref, sectionHref, sessionHref, subjectHref } from "@/lib/library/paths";

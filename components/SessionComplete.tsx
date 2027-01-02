@@ -1,7 +1,6 @@
 "use client";
 
 import type { Ref } from "react";
-import Link from "next/link";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import LinearProgress from "@mui/material/LinearProgress";
@@ -10,6 +9,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import UndoIcon from "@mui/icons-material/Undo";
 import { getDeckLeafName } from "@/lib/srs/deckTree";
+import Link from "./AppLink";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { useSessionExit } from "./logic/useSessionExit";
 import { useDeckOverview } from "./logic/useDeckOverview";

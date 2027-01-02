@@ -32,7 +32,7 @@ export class LiveRows<R extends Rows> {
 
   constructor(
     private readonly sources: Sources<R>,
-    /** How long the rows stay in memory after their last use */
+    /** How long the rows stay in memory after their last use. Infinity is forever. */
     private readonly keepMs: number
   ) {}
 
@@ -50,9 +50,12 @@ export class LiveRows<R extends Rows> {
       this.listeners.delete(listener);
       if (this.listeners.size > 0) return;
       clearTimeout(this.stopTimer);
-      this.stopTimer = setTimeout(this.stop, this.keepMs);
+      if (this.keepMs !== Infinity) this.stopTimer = setTimeout(this.stop, this.keepMs);
     };
   };
+
+  /** Starts reading before anything shows the rows */
+  preload = () => this.subscribe(() => {})();
 
   private start() {
     this.session = { reading: false };

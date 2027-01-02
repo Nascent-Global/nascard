@@ -128,7 +128,7 @@ New, Learning and Due are colored numbers, and the column header names them once
 | Low emphasis, Cancel | `<Button>` |
 | Destructive action | `color="error"` and `confirmAction()` |
 | Confirmation | `confirmAction()` from `store/confirmStore.ts`, never `window.confirm` |
-| Dialog | `AppDialog` |
+| Dialog | `AppDialog`, listed in `Dialogs.tsx`, which loads its code on demand |
 | Occasional settings and details | `Disclosure` |
 | Actions beyond the main one or two | An overflow `Menu`, at most about six items |
 | Dropdown | `SelectField` |
@@ -141,7 +141,9 @@ New, Learning and Due are colored numbers, and the column header names them once
 | 2 to 5 exclusive options | `ToggleButtonGroup` |
 | File upload | `FilePickerButton` |
 | Static label, card state, key hint | `Tag`, `CardStateTag`, `Kbd` from `components/common.tsx` |
-| App start | `SplashScreen`: the logo, no text |
+| App start | The page itself, already in the exported HTML. What depends on the device waits for `useIsHydrated()`, and `InitLayoutScript` applies saved sizes |
+| Long or costly content below the first screen | `Later`, or `useDeferredValue` for a list, as in `Library.tsx` |
+| Link to a page | `AppLink`, not `next/link`, which loads every page with a link in view |
 | Loading page | A skeleton from `components/skeletons.tsx` that mirrors the page, never "Loading…" text |
 | Empty or error page | `PageMessage` |
 | Saving a file | `saveFile()` from `lib/io/saveFile.ts`, not a download link |
@@ -152,7 +154,7 @@ New, Learning and Due are colored numbers, and the column header names them once
 
 Icons come from `@mui/icons-material`, in the outlined style where one exists. Import each from its own path, for example `@mui/icons-material/EditOutlined`.
 
-When a menu item opens a dialog, close the menu first and open the dialog in `setTimeout(..., 0)`, as `SubjectRow.tsx` does. Otherwise the menu takes the focus back from the dialog.
+When a menu item opens a dialog, close the menu first and open the dialog in `setTimeout(..., 0)`, as `SubjectMenu.tsx` does. Otherwise the menu takes the focus back from the dialog.
 
 ## Wording
 

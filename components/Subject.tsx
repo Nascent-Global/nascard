@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import Button from "@mui/material/Button";
+import Link from "./AppLink";
 import FolderView from "./FolderView";
 import SubjectHeader, { type SubjectSection } from "./SubjectHeader";
 import { locateDirectory } from "./SubjectOptionsDialog";

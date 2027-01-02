@@ -3,7 +3,8 @@
 import { useEffect } from "react";
 import Dexie from "dexie";
 import { canUseDirectories } from "@/lib/library/client";
-import { syncAllDirectories } from "@/lib/library/deckSync";
+import { syncAllDirectories } from "@/lib/library/sync";
+import { useIsSettled } from "./logic/useIsSettled";
 
 const QUIET_MS = 10_000;
 /** During a long session there may never be ten quiet seconds */
@@ -12,8 +13,10 @@ const DECK_TABLES = /\/(decks|cards|reviews|media|deletions|directories)\//;
 
 /** Keeps the deck files in the directories up to date, in both directions. */
 export default function DirectorySync() {
+  const isSettled = useIsSettled();
   useEffect(() => {
-    if (!canUseDirectories()) return;
+    // The first sync reads every folder, which would hold back the start of the app
+    if (!isSettled || !canUseDirectories()) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let changedSince: number | null = null;
 
@@ -50,7 +53,7 @@ export default function DirectorySync() {
       window.removeEventListener("blur", onLeave);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [isSettled]);
 
   return null;
 }

@@ -19,7 +19,7 @@ import {
 } from "@/lib/db/database";
 import type { DeckFileProblem } from "@/lib/db/types";
 import { forgetRoot, pickFolder, rootLabels } from "@/lib/library/client";
-import { syncAllDirectories, syncDirectory } from "@/lib/library/deckSync";
+import { syncAllDirectories, syncDirectory } from "@/lib/library/sync";
 import { joinPath } from "@/lib/library/paths";
 import { canHaveFiles } from "@/lib/library/subjects";
 import { getDeckAndDescendantIds } from "@/lib/srs/deckTree";

@@ -1,5 +1,5 @@
 import type { Card, Rating, ReviewLog } from "@/lib/db/types";
-import { DAY_MS, getStudyDayStart, MATURE_INTERVAL_DAYS } from "./sm2";
+import { DAY_MS, getStudyDayStart, MATURE_INTERVAL_DAYS, studyDayLookup } from "./sm2";
 
 export type StatsRange = "14d" | "30d" | "90d" | "365d" | "all";
 
@@ -107,6 +107,7 @@ export function computeAnkiAnalytics(
   now = Date.now()
 ): AnkiAnalytics {
   const todayStart = getStudyDayStart(now, rolloverHour);
+  const dayStartOf = studyDayLookup(rolloverHour);
   const daysCount = resolveRangeDays(range, reviews, cards, todayStart, rolloverHour);
   const rangeStart = todayStart - (daysCount - 1) * DAY_MS;
 
@@ -144,7 +145,7 @@ export function computeAnkiAnalytics(
 
   // Cards added series
   for (const c of cards) {
-    const dStart = getStudyDayStart(c.createdAt, rolloverHour);
+    const dStart = dayStartOf(c.createdAt);
     const idx = bucketIndexForDay(dStart);
     if (idx >= 0) cardsAddedSeries[idx].value++;
   }
@@ -167,7 +168,7 @@ export function computeAnkiAnalytics(
 
   for (const r of reviews) {
     if (r.reviewedAt < rangeStart) continue;
-    const dStart = getStudyDayStart(r.reviewedAt, rolloverHour);
+    const dStart = dayStartOf(r.reviewedAt);
     const idx = bucketIndexForDay(dStart);
     const cappedMs = r.elapsedMs > 0 ? Math.min(r.elapsedMs, 120_000) : 0;
 

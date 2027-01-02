@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import Chip from "@mui/material/Chip";
 import Typography from "@mui/material/Typography";
 import BoltIcon from "@mui/icons-material/BoltOutlined";
 import { db, deleteCramPreset } from "@/lib/db/database";
 import { useAppStore } from "@/store/appStore";
+import Link from "./AppLink";
 import { useActiveProfile } from "./logic/useActiveProfile";
 
 export default function SavedPresetsBar() {

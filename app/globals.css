@@ -5,7 +5,6 @@
  * reads src-tauri/target as well, which takes many gigabytes of memory.
  */
 @import "tailwindcss" source(none);
-@import "katex/dist/katex.min.css";
 @source "../app";
 @source "../components";
 @source "../lib";

@@ -52,6 +52,28 @@ export function getStudyDayStart(now = Date.now(), rolloverHour = 4): number {
   return date.getTime();
 }
 
+/**
+ * `getStudyDayStart` for many times at once. Working with local time is slow, so it is only done
+ * once for each UTC day: what remains is which side of the rollover a time is on.
+ */
+export function studyDayLookup(rolloverHour = 4): (time: number) => number {
+  const days = new Map<number, { before: number; start: number } | null>();
+  return (time) => {
+    const index = Math.floor(time / DAY_MS);
+    let day = days.get(index);
+    if (day === undefined) {
+      const before = getStudyDayStart(index * DAY_MS, rolloverHour);
+      const start = getStudyDayStart((index + 1) * DAY_MS - 1, rolloverHour);
+      // A clock change can put two rollovers into one UTC day
+      const isSimple = start === before || getStudyDayStart(start - 1, rolloverHour) === before;
+      day = isSimple ? { before, start } : null;
+      days.set(index, day);
+    }
+    if (!day) return getStudyDayStart(time, rolloverHour);
+    return time < day.start ? day.before : day.start;
+  };
+}
+
 export function formatIntervalMs(ms: number): string {
   if (ms < MINUTE_MS) return "<1m";
   const minutes = Math.round(ms / MINUTE_MS);
@@ -517,6 +539,7 @@ export function computeStatistics(
   decks: Array<Pick<Deck, "id" | "title">> = []
 ): StudyStatistics {
   const todayStart = getStudyDayStart(now, rolloverHour);
+  const dayStartOf = studyDayLookup(rolloverHour);
 
   const countsByDay = new Map<number, number>();
   let reviewedToday = 0;
@@ -530,7 +553,7 @@ export function computeStatistics(
   const deckReviews = new Map<string, { total: number; passed: number }>();
 
   for (const r of reviews) {
-    const dayStart = getStudyDayStart(r.reviewedAt, rolloverHour);
+    const dayStart = dayStartOf(r.reviewedAt);
     countsByDay.set(dayStart, (countsByDay.get(dayStart) ?? 0) + 1);
     buttonDistribution[r.rating] = (buttonDistribution[r.rating] ?? 0) + 1;
     if (r.elapsedMs > 0) {
@@ -628,7 +651,7 @@ export function computeStatistics(
 
   for (const c of cards) {
     if (c.suspended || c.state === "new") continue;
-    const dueDayStart = getStudyDayStart(c.due, rolloverHour);
+    const dueDayStart = dayStartOf(c.due);
     const offset = Math.round((dueDayStart - todayStart) / DAY_MS);
     if (offset <= 0) {
       forecast14d[0].count++;

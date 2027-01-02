@@ -1,7 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import Button from "@mui/material/Button";
 import InputAdornment from "@mui/material/InputAdornment";
@@ -16,8 +23,11 @@ import FireIcon from "@mui/icons-material/LocalFireDepartment";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import SearchIcon from "@mui/icons-material/Search";
 import UploadIcon from "@mui/icons-material/FileUploadOutlined";
-import BackupReminder from "./BackupReminder";
-import SubjectRow, { SubjectListHeader } from "./SubjectRow";
+import Link from "./AppLink";
+import BackupReminder, { useNeedsBackup } from "./BackupReminder";
+import SubjectMenu, { type SubjectMenuTarget } from "./SubjectMenu";
+import SubjectRow, { SubjectListHeader, type SubjectRowProps } from "./SubjectRow";
+import Later from "./Later";
 import SelectField from "./SelectField";
 import { PageMessage } from "./common";
 import { LibrarySkeleton } from "./skeletons";
@@ -28,7 +38,7 @@ import { countWaiting, directoriesWithoutDeck } from "@/lib/library/subjects";
 import { flattenDeckTree, type DeckTreeNode } from "@/lib/srs/deckTree";
 import { useAppStore } from "@/store/appStore";
 import { useDeckStore } from "@/store/createDeckStore";
-import { startAddingDirectory, useDirectoryStore } from "@/store/directoryStore";
+import { startAddingDirectory } from "@/store/directoryStore";
 import { isTypingTarget } from "./logic/handleKeyboard";
 import { useActiveProfile } from "./logic/useActiveProfile";
 import { useDeckOverview } from "./logic/useDeckOverview";
@@ -59,7 +69,8 @@ function TodayPanel({
   streak,
 }: {
   overview: NonNullable<ReturnType<typeof useDeckOverview>>;
-  streak: number;
+  /** Undefined while loading, as it takes a look at every day */
+  streak: number | undefined;
 }) {
   const { today, reviewedToday, nextDeck } = overview;
   const remaining = today.newCount + today.learnCount + today.dueCount;
@@ -127,10 +138,10 @@ function TodayPanel({
           <strong className="font-semibold text-foreground">{reviewedToday}</strong>{" "}
           {reviewedToday === 1 ? "review" : "reviews"} today
         </span>
-        <span className="flex items-center gap-1">
-          <FireIcon fontSize="small" className={streak > 0 ? "text-hard" : undefined} />
+        <span className={cn("flex items-center gap-1", streak === undefined && "invisible")}>
+          <FireIcon fontSize="small" className={streak ? "text-hard" : undefined} />
           <span>
-            <strong className="font-semibold text-foreground">{streak}</strong> day streak
+            <strong className="font-semibold text-foreground">{streak ?? 0}</strong> day streak
           </span>
         </span>
       </div>
@@ -138,21 +149,62 @@ function TodayPanel({
   );
 }
 
+/** More than fit on a phone, and few enough to appear at once */
+const FIRST_ROWS = 8;
+
+type RowData = Pick<
+  SubjectRowProps,
+  | "id"
+  | "href"
+  | "deckId"
+  | "folder"
+  | "title"
+  | "label"
+  | "depth"
+  | "hasChildren"
+  | "isCollapsed"
+  | "counts"
+>;
+
+function SubjectList({
+  rows,
+  listRef,
+  onOpenMenu,
+}: {
+  rows: RowData[];
+  listRef: Ref<HTMLUListElement>;
+  onOpenMenu: SubjectRowProps["onOpenMenu"];
+}) {
+  const openAddCard = useAppStore((s) => s.openAddCard);
+  const toggleDeckCollapsed = useAppStore((s) => s.toggleDeckCollapsed);
+  // The rest follows right after, without holding back the page or a tap
+  const shown = useDeferredValue(rows, rows.slice(0, FIRST_ROWS));
+
+  return (
+    <ul ref={listRef}>
+      {shown.map((row) => (
+        <SubjectRow
+          key={row.id ?? row.title}
+          {...row}
+          onToggleCollapse={toggleDeckCollapsed}
+          onAddCard={openAddCard}
+          onOpenMenu={onOpenMenu}
+        />
+      ))}
+    </ul>
+  );
+}
+
 export default function Library() {
+  const needsBackup = useNeedsBackup();
   const profile = useActiveProfile();
   const overview = useDeckOverview(profile);
   const listRef = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("name");
-  const openAddCard = useAppStore((s) => s.openAddCard);
-  const openOptions = useDirectoryStore((s) => s.openOptions);
-  const openShareDeck = useAppStore((s) => s.openShareDeck);
-  const openCramDialog = useAppStore((s) => s.openCramDialog);
   const openImportExport = useAppStore((s) => s.openImportExport);
   const collapsedDeckPaths = useAppStore((s) => s.collapsedDeckPaths);
-  const toggleDeckCollapsed = useAppStore((s) => s.toggleDeckCollapsed);
   const createSubject = useDeckStore((s) => s.createSubject);
-  const createTopic = useDeckStore((s) => s.createTopic);
   const directories = useDirectories();
   const problems = useLiveQuery(async () => {
     const files = await db.deckFiles.toArray();
@@ -184,6 +236,52 @@ export default function Library() {
     );
   }, [overview, directories, query]);
 
+  const rows = useMemo<RowData[]>(() => {
+    const collapsed = new Set(collapsedDeckPaths);
+    const folderOf = new Map(directories?.map((d) => [d.deckId, d]));
+    const folderState = (id: string) => (problems?.has(id) ? "problem" : "connected");
+    return [
+      ...nodes.map(({ deck, path, label, depth, children, rolledCounts }) => {
+        const directory = deck && folderOf.get(deck.id);
+        return {
+          id: deck?.id ?? null,
+          href: deck && subjectHref(deck.id, Boolean(directory)),
+          deckId: deck?.id ?? null,
+          folder: directory ? (folderState(directory.id) as RowData["folder"]) : undefined,
+          title: path,
+          label,
+          depth,
+          hasChildren: children.length > 0,
+          isCollapsed: collapsed.has(path),
+          counts: rolledCounts,
+        };
+      }),
+      ...folders.map(({ id, name }) => ({
+        id,
+        href: subjectHref(id, true),
+        deckId: null,
+        folder: folderState(id) as RowData["folder"],
+        title: name,
+        label: name,
+        depth: 0,
+        hasChildren: false,
+        isCollapsed: false,
+        counts: null,
+      })),
+    ];
+  }, [nodes, folders, directories, problems, collapsedDeckPaths]);
+
+  const [menuTarget, setMenuTarget] = useState<SubjectMenuTarget | null>(null);
+  const closeMenu = useCallback(() => setMenuTarget(null), []);
+  const decks = overview?.items;
+  const openMenu = useCallback(
+    (button: HTMLElement, id: string) => {
+      const deck = decks?.find((item) => item.deck.id === id)?.deck ?? null;
+      setMenuTarget({ button, id, deck });
+    },
+    [decks]
+  );
+
   // Arrow keys move between subjects; Right and Left show and hide topics
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -212,7 +310,7 @@ export default function Library() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  if (!overview || !directories || streak === undefined) return <LibrarySkeleton />;
+  if (!overview || !directories || needsBackup === undefined) return <LibrarySkeleton />;
 
   const canAddFolders = canUseDirectories();
   const rowCount = overview.items.length + directoriesWithoutDeck(overview.tree, directories).length;
@@ -258,89 +356,50 @@ export default function Library() {
     <div className="flex flex-col gap-6">
       <Typography variant="h1">Library</Typography>
 
-      <BackupReminder />
+      {needsBackup && <BackupReminder />}
 
       <TodayPanel overview={overview} streak={streak} />
 
       <section aria-label="Subjects" className="flex flex-col gap-3">
         {rowCount >= MIN_ROWS_FOR_CONTROLS && (
-          <div className="flex gap-3">
-            <TextField
-              type="search"
-              placeholder="Find a subject"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="sm:max-w-72"
-              slotProps={{
-                htmlInput: { "aria-label": "Find a subject" },
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                },
-              }}
-            />
-            <SelectField
-              label="Sort by"
-              value={sortBy}
-              onChange={setSortBy}
-              options={SORT_OPTIONS}
-              className="ml-auto w-44 shrink-0"
-            />
-          </div>
+          <Later placeholder={<div className="h-10" />}>
+            <div className="flex gap-3">
+              <TextField
+                type="search"
+                placeholder="Find a subject"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="sm:max-w-72"
+                slotProps={{
+                  htmlInput: { "aria-label": "Find a subject" },
+                  input: {
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon fontSize="small" />
+                      </InputAdornment>
+                    ),
+                  },
+                }}
+              />
+              <SelectField
+                label="Sort by"
+                value={sortBy}
+                onChange={setSortBy}
+                options={SORT_OPTIONS}
+                className="ml-auto w-44 shrink-0"
+              />
+            </div>
+          </Later>
         )}
         <Paper variant="outlined" className="overflow-hidden">
           <SubjectListHeader />
-          {nodes.length + folders.length === 0 && (
+          {rows.length === 0 && (
             <p className="py-10 text-center text-sm text-muted-foreground">No matching subjects</p>
           )}
-          <ul ref={listRef}>
-            {nodes.map((node) => {
-              const deck = node.deck;
-              const directory = directories.find((d) => deck && d.deckId === deck.id);
-              return (
-                <SubjectRow
-                  key={node.path}
-                  id={deck?.id ?? null}
-                  href={deck && subjectHref(deck.id, Boolean(directory))}
-                  deckId={deck?.id ?? null}
-                  folder={directory && (problems?.has(directory.id) ? "problem" : "connected")}
-                  title={deck?.title ?? node.path}
-                  label={node.label}
-                  depth={node.depth}
-                  hasChildren={node.children.length > 0}
-                  isCollapsed={collapsedDeckPaths.includes(node.path)}
-                  onToggleCollapse={() => toggleDeckCollapsed(node.path)}
-                  counts={node.rolledCounts}
-                  onAddCard={() => deck && openAddCard(deck.id)}
-                  onAddTopic={() => deck && createTopic(deck)}
-                  onSettings={() => deck && openOptions(deck.id)}
-                  onShare={() => deck && openShareDeck(deck.id)}
-                  onCram={() => deck && openCramDialog(deck.id)}
-                />
-              );
-            })}
-            {folders.map(({ id, name }) => (
-              <SubjectRow
-                key={id}
-                id={id}
-                href={subjectHref(id, true)}
-                deckId={null}
-                folder={problems?.has(id) ? "problem" : "connected"}
-                title={name}
-                label={name}
-                depth={0}
-                hasChildren={false}
-                isCollapsed={false}
-                counts={null}
-                onSettings={() => openOptions(id)}
-              />
-            ))}
-          </ul>
+          <SubjectList rows={rows} listRef={listRef} onOpenMenu={openMenu} />
         </Paper>
       </section>
+      <SubjectMenu target={menuTarget} onClose={closeMenu} />
     </div>
   );
 }

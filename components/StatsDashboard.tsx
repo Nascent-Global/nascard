@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
 import Paper from "@mui/material/Paper";
+import Skeleton from "@mui/material/Skeleton";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -10,7 +10,9 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
+import Link from "./AppLink";
 import Disclosure from "./Disclosure";
+import Later from "./Later";
 import SelectField from "./SelectField";
 import {
   ActivityHeatmap,
@@ -194,26 +196,28 @@ export default function StatsDashboard({ rootDeckId }: StatsDashboardProps) {
         />
       </div>
 
-      {/* Heatmap */}
-      <ActivityHeatmap buckets={heatmap} reviewedToday={stats.reviewedToday} />
+      <Later placeholder={<Skeleton variant="rounded" className="h-72 rounded-xl" />}>
+        {/* Heatmap */}
+        <ActivityHeatmap buckets={heatmap} reviewedToday={stats.reviewedToday} />
 
-      {/* Review history + Future due forecast */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <TimeBarChart
-          title="Review history"
-          unit="Cards"
-          buckets={analytics.stackedHistory.map((b) => ({ dayStart: b.dayStart, value: b.total }))}
-          color={CHART_COLORS.main}
-          totalLabel={`Total: ${analytics.totalReviewsInRange}`}
-        />
-        <TimeBarChart
-          title="Upcoming reviews"
-          unit="Cards"
-          buckets={stats.forecast14d.map((b) => ({ dayStart: b.dayStart, value: b.count }))}
-          color={CHART_COLORS.neutral}
-          totalLabel={`Total: ${stats.forecast14d.reduce((s, b) => s + b.count, 0)}`}
-        />
-      </div>
+        {/* Review history + Future due forecast */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <TimeBarChart
+            title="Review history"
+            unit="Cards"
+            buckets={analytics.stackedHistory.map((b) => ({ dayStart: b.dayStart, value: b.total }))}
+            color={CHART_COLORS.main}
+            totalLabel={`Total: ${analytics.totalReviewsInRange}`}
+          />
+          <TimeBarChart
+            title="Upcoming reviews"
+            unit="Cards"
+            buckets={stats.forecast14d.map((b) => ({ dayStart: b.dayStart, value: b.count }))}
+            color={CHART_COLORS.neutral}
+            totalLabel={`Total: ${stats.forecast14d.reduce((s, b) => s + b.count, 0)}`}
+          />
+        </div>
+      </Later>
 
       <Disclosure label="More statistics">
         <ReviewHistoryChart buckets={analytics.stackedHistory} />

@@ -1,18 +1,7 @@
 import type { ReactNode } from "react";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
-import BrandLogo from "./BrandLogo";
 import { cn } from "@/lib/utils";
-
-/** First thing shown when the app starts, already in the exported HTML. */
-export function SplashScreen() {
-  return (
-    <div role="status" className="flex h-dvh items-center justify-center">
-      <BrandLogo variant="icon" className="size-32 animate-pulse" />
-      <span className="sr-only">Loading Nascard</span>
-    </div>
-  );
-}
 
 /**
  * Wrapper for page placeholders. They mirror the real layout so nothing jumps, and appear

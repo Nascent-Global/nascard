@@ -1,11 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { memo } from "react";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
-import Menu from "@mui/material/Menu";
-import MenuItem from "@mui/material/MenuItem";
 import Tooltip from "@mui/material/Tooltip";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -17,8 +14,9 @@ import type { DeckCounts } from "@/lib/db/types";
 import { sessionHref } from "@/lib/library/paths";
 import { countWaiting } from "@/lib/library/subjects";
 import { cn } from "@/lib/utils";
+import Link from "./AppLink";
 
-interface SubjectRowProps {
+export interface SubjectRowProps {
   /** Null for a level that only exists in the names of its topics */
   id: string | null;
   href: string | null;
@@ -30,13 +28,11 @@ interface SubjectRowProps {
   depth: number;
   hasChildren: boolean;
   isCollapsed: boolean;
-  onToggleCollapse?: () => void;
   counts: DeckCounts | null;
-  onAddCard?: () => void;
-  onAddTopic?: () => void;
-  onSettings: () => void;
-  onShare?: () => void;
-  onCram?: () => void;
+  /** The callbacks are the same for every row, so that only rows that changed render again */
+  onToggleCollapse: (path: string) => void;
+  onAddCard: (deckId: string) => void;
+  onOpenMenu: (button: HTMLElement, id: string) => void;
 }
 
 const COUNT_COLUMNS = [
@@ -72,7 +68,7 @@ export function SubjectListHeader() {
   );
 }
 
-export default function SubjectRow({
+function SubjectRow({
   id,
   href,
   deckId,
@@ -82,23 +78,11 @@ export default function SubjectRow({
   depth,
   hasChildren,
   isCollapsed,
-  onToggleCollapse,
   counts,
+  onToggleCollapse,
   onAddCard,
-  onAddTopic,
-  onSettings,
-  onShare,
-  onCram,
+  onOpenMenu,
 }: SubjectRowProps) {
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const closeMenu = () => setAnchorEl(null);
-  const select = (action?: () => void) => {
-    closeMenu();
-    // Let the menu hand focus back first, or it steals it from the dialog being opened
-    if (action) setTimeout(action, 0);
-  };
-
-  const encodedId = deckId ? encodeURIComponent(deckId) : "";
   const waiting = counts ? countWaiting(counts) : 0;
 
   return (
@@ -136,7 +120,7 @@ export default function SubjectRow({
           <IconButton
             size="small"
             className="z-10"
-            onClick={onToggleCollapse}
+            onClick={() => onToggleCollapse(title)}
             data-topics-toggle=""
             aria-expanded={!isCollapsed}
             aria-label={isCollapsed ? `Show topics of ${label}` : `Hide topics of ${label}`}
@@ -147,7 +131,7 @@ export default function SubjectRow({
       </div>
 
       {!counts ? null : counts.totalCount === 0 && deckId ? (
-        <Button size="small" className="z-10" onClick={onAddCard} aria-label={`Add cards to ${title}`}>
+        <Button size="small" className="z-10" onClick={() => onAddCard(deckId)} aria-label={`Add cards to ${title}`}>
           Add cards
         </Button>
       ) : (
@@ -198,50 +182,18 @@ export default function SubjectRow({
       </div>
       <div className="relative z-10 w-9 shrink-0">
         {id && (
-          <>
-            <IconButton
-              onClick={(e) => setAnchorEl(e.currentTarget)}
-              aria-haspopup="menu"
-              aria-expanded={anchorEl !== null}
-              aria-label={`More actions for ${title}`}
-              className="size-9"
-            >
-              <MoreHorizIcon fontSize="small" />
-            </IconButton>
-            <Menu
-              anchorEl={anchorEl}
-              open={anchorEl !== null}
-              onClose={closeMenu}
-              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-              transformOrigin={{ vertical: "top", horizontal: "right" }}
-            >
-              {deckId && [
-                <MenuItem key="card" onClick={() => select(onAddCard)}>
-                  Add card
-                </MenuItem>,
-                <MenuItem key="topic" onClick={() => select(onAddTopic)}>
-                  Add topic
-                </MenuItem>,
-                <MenuItem
-                  key="quiz"
-                  component={Link}
-                  href={`/quiz?deckId=${encodedId}`}
-                  onClick={closeMenu}
-                >
-                  Quiz
-                </MenuItem>,
-                <MenuItem key="cram" onClick={() => select(onCram)}>
-                  Custom study
-                </MenuItem>,
-                <MenuItem key="share" onClick={() => select(onShare)}>
-                  Share or export
-                </MenuItem>,
-              ]}
-              <MenuItem onClick={() => select(onSettings)}>Options</MenuItem>
-            </Menu>
-          </>
+          <IconButton
+            onClick={(e) => onOpenMenu(e.currentTarget, id)}
+            aria-haspopup="menu"
+            aria-label={`More actions for ${title}`}
+            className="size-9"
+          >
+            <MoreHorizIcon fontSize="small" />
+          </IconButton>
         )}
       </div>
     </li>
   );
 }
+
+export default memo(SubjectRow);

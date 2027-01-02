@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -21,6 +20,7 @@ import StarBorderIcon from "@mui/icons-material/StarBorder";
 import StarIcon from "@mui/icons-material/Star";
 import UndoIcon from "@mui/icons-material/Undo";
 import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
+import Link from "./AppLink";
 import { Kbd, PageMessage, Tag } from "./common";
 import { SessionSkeleton } from "./skeletons";
 import SessionComplete from "./SessionComplete";
@@ -208,15 +208,23 @@ function Session() {
     return nextCard;
   }, [data?.cards, pinnedCardId, nextCard, pendingAdvance, isCramMode]);
 
+  // Starts over with each new card. Not when it is pinned, which happens once the last rating is
+  // saved: the answer can be open by then.
+  const shownCardIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeCard || isCramMode || activeCard.id === shownCardIdRef.current) return;
+    shownCardIdRef.current = activeCard.id;
+    setRevealed(false);
+    setTypedAnswer("");
+    setElapsedSec(0);
+    cardStartedAtRef.current = Date.now();
+  }, [activeCard, isCramMode]);
+
   // Sync pinned card ID when advancing
   useEffect(() => {
     if (pendingAdvance || isCramMode) return;
     if (activeCard && activeCard.id !== pinnedCardId) {
       setPinnedCardId(activeCard.id);
-      setRevealed(false);
-      setTypedAnswer("");
-      setElapsedSec(0);
-      cardStartedAtRef.current = Date.now();
     } else if (!activeCard && pinnedCardId !== null) {
       setPinnedCardId(null);
       setRevealed(false);
@@ -272,6 +280,8 @@ function Session() {
         setPinnedCardId(null);
         setRevealed(false);
         setTypedAnswer("");
+        cardStartedAtRef.current = Date.now();
+        setElapsedSec(0);
         const { previousCard, reviewLog, leechDetected, leechSuspended } = await recordReview({
           card: ratedCard,
           rating,
@@ -290,8 +300,6 @@ function Session() {
         setSessionReviewed((n) => n + 1);
         if (rating >= 2) setSessionPassed((n) => n + 1);
         setSessionTotalMs((ms) => ms + elapsedMs);
-        cardStartedAtRef.current = Date.now();
-        setElapsedSec(0);
       } catch (err) {
         setPendingAdvance(null);
         setPinnedCardId(ratedCard.id);
@@ -312,6 +320,8 @@ function Session() {
     setSessionReviewed((n) => Math.max(0, n - 1));
     setPinnedCardId(last.previousCard.id);
     setRevealed(false);
+    setTypedAnswer("");
+    setElapsedSec(0);
     cardStartedAtRef.current = Date.now();
     toast("Undid last review", "info");
   }, [undoStack, isCramMode, toast]);

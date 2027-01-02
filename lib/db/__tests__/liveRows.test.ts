@@ -81,6 +81,23 @@ describe("LiveRows", () => {
     live.subscribe(() => {});
     await vi.waitFor(() => expect(questions()).toEqual(["Later", "Q"]));
   });
+
+  it("keeps rows for good, and up to date, when they were read early", async () => {
+    await createCard({ profileId: "p", deckId, ...text });
+    live = new LiveRows<{ decks: Deck; cards: Card }>(
+      {
+        decks: { table: db.decks, load: () => db.decks.toArray(), keep: () => true },
+        cards: { table: db.cards, load: loadCards, keep: () => true },
+      },
+      Infinity
+    );
+    live.preload();
+    await vi.waitFor(() => expect(questions()).toEqual(["Q"]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await createCard({ profileId: "p", deckId, ...text, question: "Later" });
+    await vi.waitFor(() => expect(questions()).toEqual(["Later", "Q"]));
+    expect(loadCards).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("reading", () => {

@@ -2,21 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { AppRouterCacheProvider } from "@mui/material-nextjs/v15-appRouter";
 import InitColorSchemeScript from "@mui/material/InitColorSchemeScript";
 import AppShell from "@/components/AppShell";
-import ConfirmDialog from "@/components/ConfirmDialog";
 import ThemeProvider from "@/components/ThemeProvider";
-import ProfilePicker from "@/components/ProfilePicker";
-import CardEditorDialog from "@/components/CardEditorDialog";
-import CreateSubjectDialog from "@/components/CreateSubjectDialog";
-import ShareDeckDialog from "@/components/ShareDeckDialog";
-import CramDialog from "@/components/CramDialog";
-import CommandPalette from "@/components/CommandPalette";
-import ImageOcclusionDialog from "@/components/ImageOcclusionDialog";
-import ImportExportDialog from "@/components/ImportExportDialog";
-import PreferencesDialog from "@/components/PreferencesDialog";
-import AddFolderDialog from "@/components/AddFolderDialog";
+import Dialogs from "@/components/Dialogs";
 import DirectorySync from "@/components/DirectorySync";
-import SubjectOptionsDialog from "@/components/SubjectOptionsDialog";
-import AboutDialog from "@/components/AboutDialog";
+import InitLayoutScript from "@/components/InitLayoutScript";
 import Toaster from "@/components/Toaster";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/roboto-mono";
@@ -53,23 +42,12 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body>
         <InitColorSchemeScript attribute="class" defaultMode="system" />
+        <InitLayoutScript />
         <AppRouterCacheProvider options={{ enableCssLayer: true }}>
           <ThemeProvider>
             <AppShell>{children}</AppShell>
-            <ProfilePicker />
-            <CardEditorDialog />
-            <CreateSubjectDialog />
-            <AddFolderDialog />
-            <SubjectOptionsDialog />
+            <Dialogs />
             <DirectorySync />
-            <ShareDeckDialog />
-            <CramDialog />
-            <CommandPalette />
-            <ImageOcclusionDialog />
-            <ImportExportDialog />
-            <PreferencesDialog />
-            <AboutDialog />
-            <ConfirmDialog />
             <Toaster />
           </ThemeProvider>
         </AppRouterCacheProvider>

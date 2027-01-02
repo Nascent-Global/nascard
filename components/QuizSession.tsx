@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -14,6 +13,7 @@ import CancelIcon from "@mui/icons-material/CancelOutlined";
 import CheckCircleIcon from "@mui/icons-material/CheckCircleOutlined";
 import ReplayIcon from "@mui/icons-material/Replay";
 import VolumeUpIcon from "@mui/icons-material/VolumeUpOutlined";
+import Link from "./AppLink";
 import { Kbd, PageMessage } from "./common";
 import { SessionSkeleton } from "./skeletons";
 import MarkdownContent from "./MarkdownContent";

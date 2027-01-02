@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import Breadcrumbs from "@mui/material/Breadcrumbs";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
@@ -17,6 +16,7 @@ import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PdfIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import PushPinIcon from "@mui/icons-material/PushPinOutlined";
+import Link from "./AppLink";
 import { PageMessage } from "./common";
 import { locateDirectory } from "./SubjectOptionsDialog";
 import { RowList } from "./RowList";
